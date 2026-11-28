@@ -77,7 +77,7 @@ import com.example.data.repository.isSameLocalDay
 fun resolveCategoryColor(categoryName: String, categories: List<TaskCategoryEntity>): Color {
     val matched = categories.firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
         ?: DefaultTaskCategories.presets.firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
-    return if (matched != null) Color(matched.colorHex) else Color(0xFF00ACC1)
+    return if (matched != null) Color(matched.colorHex) else Color(0xFFD4AF37)
 }
 
 data class DateWiseTaskGroup(

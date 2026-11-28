@@ -23,7 +23,7 @@ data class UserPreferences(
     val quietHoursEnabled: Boolean = true,
     val quietStartHour: Int = 22,
     val quietEndHour: Int = 7,
-    val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val themePreference: ThemePreference = ThemePreference.DARK,
     val cloudSyncEnabled: Boolean = false,
     val persistedUserUid: String? = null,
     val persistedUserName: String? = null,
@@ -51,8 +51,8 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.maxPrefsDataStore.data.map { prefs ->
-        val themeName = prefs[Keys.THEME] ?: ThemePreference.SYSTEM.name
-        val theme = ThemePreference.entries.firstOrNull { it.name == themeName } ?: ThemePreference.SYSTEM
+        val themeName = prefs[Keys.THEME] ?: ThemePreference.DARK.name
+        val theme = ThemePreference.entries.firstOrNull { it.name == themeName } ?: ThemePreference.DARK
         UserPreferences(
             onboardingComplete = prefs[Keys.ONBOARDING_COMPLETE] ?: false,
             aiConsentGranted = prefs[Keys.AI_CONSENT] ?: true,

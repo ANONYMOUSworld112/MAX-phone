@@ -779,9 +779,9 @@ private fun InteractiveVoiceAssistantStage(
                         val selected = effectiveState == pillState
                         val pillAccent by animateColorAsState(
                             targetValue = when (pillState) {
-                                TalkButtonState.IDLE -> Color(0xFF00ACC1)
-                                TalkButtonState.LISTENING -> Color(0xFF00D4FF)
-                                TalkButtonState.PROCESSING -> Color(0xFF7C4DFF)
+                                TalkButtonState.IDLE -> MaterialTheme.colorScheme.secondary
+                                TalkButtonState.LISTENING -> MaterialTheme.colorScheme.primary
+                                TalkButtonState.PROCESSING -> MaterialTheme.colorScheme.tertiary
                             },
                             animationSpec = tween(300),
                             label = "pillAccent_${pillState.name}"
@@ -991,8 +991,12 @@ private fun InteractiveVoiceAssistantStage(
                     }
                 }
 
-                // Tactile spring-scaled interactive talk button hit target
-                FilledIconButton(
+                    val orbIconTint = if (effectiveState == TalkButtonState.LISTENING && !isPaused) {
+                        Color.Black
+                    } else {
+                        Color.White
+                    }
+                    FilledIconButton(
                     onClick = {
                         when {
                             isConnecting -> onStopGeminiLive()
@@ -1011,7 +1015,7 @@ private fun InteractiveVoiceAssistantStage(
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = Color.Transparent,
-                        contentColor = Color.White
+                        contentColor = orbIconTint
                     )
                 ) {
                     AnimatedContent(

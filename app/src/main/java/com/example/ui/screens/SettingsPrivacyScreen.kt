@@ -283,12 +283,21 @@ fun SettingsPrivacyScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Choose between pure OLED Obsidian Black, crisp Porcelain White, or follow your device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ThemePreference.entries.forEach { pref ->
+                                listOf(
+                                    ThemePreference.DARK to "Obsidian",
+                                    ThemePreference.LIGHT to "Porcelain",
+                                    ThemePreference.SYSTEM to "System"
+                                ).forEach { (pref, label) ->
                                     FilterChip(
                                         selected = preferences.themePreference == pref,
                                         onClick = { onSetTheme(pref) },
-                                        label = { Text(pref.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                                        label = { Text(label) },
                                         modifier = Modifier.testTag("theme_chip_${pref.name.lowercase()}")
                                     )
                                 }

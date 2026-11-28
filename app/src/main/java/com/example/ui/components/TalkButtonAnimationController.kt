@@ -105,24 +105,24 @@ fun rememberTalkButtonAnimationController(
         label = "TalkButtonStateTransition"
     )
 
-    // Distinct palettes per state:
-    // Idle       -> Calm Cyan-Teal
-    // Listening  -> Energetic Electric Cyan + Emerald
-    // Processing -> Luminous Indigo-Violet + Cyan-Amber
-    val idleCore = Color(0xFF00ACC1)
-    val idleAccent = Color(0xFF26C6DA)
-    val idleDeep = Color(0xFF006064)
-    val idleHighlight = Color(0xFFC8FAFF)
+    // Distinct luxury palettes per state:
+    // Idle       -> Brushed Obsidian & Platinum Silver
+    // Listening  -> Luminous Porcelain White & Sterling Silver
+    // Processing -> Luxury Champagne Gold & Burnished Bronze
+    val idleCore = Color(0xFF2A2A32)
+    val idleAccent = Color(0xFFD4D4DC)
+    val idleDeep = Color(0xFF08080A)
+    val idleHighlight = Color(0xFF6E6E7C)
 
-    val listeningCore = Color(0xFF00D4FF)
-    val listeningAccent = Color(0xFF00E6A8)
-    val listeningDeep = Color(0xFF00798C)
-    val listeningHighlight = Color(0xFFD8FFF7)
+    val listeningCore = Color(0xFFE8E8F0)
+    val listeningAccent = Color(0xFFFFFFFF)
+    val listeningDeep = Color(0xFF3E3E48)
+    val listeningHighlight = Color(0xFFFFFFFF)
 
-    val processingCore = Color(0xFF7C4DFF)
-    val processingAccent = Color(0xFF00E5FF)
-    val processingDeep = Color(0xFF4527A0)
-    val processingHighlight = Color(0xFFFFB74D)
+    val processingCore = Color(0xFFB8922A)
+    val processingAccent = Color(0xFFE8CE7A)
+    val processingDeep = Color(0xFF2E2206)
+    val processingHighlight = Color(0xFFFFF2C6)
 
     val colorSpec = tween<Color>(durationMillis = 420, easing = FastOutSlowInEasing)
     val scaleSpring = spring<Float>(
@@ -159,7 +159,7 @@ fun rememberTalkButtonAnimationController(
         transitionSpec = { colorSpec },
         label = "talkDeepColor"
     ) { target ->
-        if (isPaused) Color(0xFF455A64)
+        if (isPaused) Color(0xFF1F1F24)
         else when (target) {
             TalkButtonState.IDLE -> idleDeep
             TalkButtonState.LISTENING -> listeningDeep
@@ -171,7 +171,7 @@ fun rememberTalkButtonAnimationController(
         transitionSpec = { colorSpec },
         label = "talkHighlightColor"
     ) { target ->
-        if (isPaused) Color(0xFFCFD8DC)
+        if (isPaused) Color(0xFF8E8E98)
         else when (target) {
             TalkButtonState.IDLE -> idleHighlight
             TalkButtonState.LISTENING -> listeningHighlight
@@ -297,10 +297,10 @@ fun rememberTalkButtonAnimationController(
     val pulseFactor = 1f + rawPulse.value * pulseAmplitude
     val effectiveScale = stateScale * pressScale * pulseFactor
 
-    val borderColor = coreColor.copy(
+    val borderColor = accentColor.copy(
         alpha = when (state) {
-            TalkButtonState.IDLE -> 0.36f
-            TalkButtonState.LISTENING -> 0.78f
+            TalkButtonState.IDLE -> 0.28f
+            TalkButtonState.LISTENING -> 0.72f
             TalkButtonState.PROCESSING -> 0.74f
         }
     )
