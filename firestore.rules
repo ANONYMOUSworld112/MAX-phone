@@ -1,0 +1,309 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 200)) &&
+             data.timezoneId is string && data.timezoneId.size() >= 1 && data.timezoneId.size() <= 64 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTask(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.status in ['OPEN', 'IN_PROGRESS', 'DONE', 'ARCHIVED'] &&
+             data.priority in ['LOW', 'NORMAL', 'HIGH', 'URGENT'] &&
+             (!('dueAtUtc' in data) || data.dueAtUtc == null || data.dueAtUtc is int) &&
+             data.category is string && data.category.size() <= 60 &&
+             data.topThree is bool &&
+             (!('followUpTarget' in data) || data.followUpTarget == null || (data.followUpTarget is string && data.followUpTarget.size() <= 120)) &&
+             data.source is string && data.source.size() >= 1 && data.source.size() <= 32 &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.triggerAtUtc is int && data.triggerAtUtc > 0 &&
+             data.timezoneId is string && data.timezoneId.size() >= 1 && data.timezoneId.size() <= 64 &&
+             data.state in ['SCHEDULED', 'FIRED', 'DONE', 'SNOOZED', 'SKIPPED', 'MISSED', 'CANCELLED'] &&
+             data.recurrenceFreq in ['NONE', 'DAILY', 'WEEKLY', 'MONTHLY', 'CUSTOM_MINUTES'] &&
+             data.recurrenceInterval is int && data.recurrenceInterval >= 0 && data.recurrenceInterval <= 10080 &&
+             data.priority in ['NORMAL', 'URGENT'] &&
+             (!('linkedTaskId' in data) || data.linkedTaskId == null || (data.linkedTaskId is string && data.linkedTaskId.size() <= 128)) &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNote(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.body is string && data.body.size() <= 10000 &&
+             data.tags is list && data.tags.size() <= 15 && (data.tags.size() == 0 || data.tags[0] is string) &&
+             data.source is string && data.source.size() >= 1 && data.source.size() <= 32 &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidIdea(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 4000 &&
+             data.module is string && data.module.size() <= 64 &&
+             data.category is string && data.category.size() <= 64 &&
+             data.priority in ['LOW', 'NORMAL', 'HIGH'] &&
+             data.status in ['NEW', 'TRIAGING', 'APPROVED', 'PLANNED', 'REJECTED', 'DONE'] &&
+             data.source is string && data.source.size() >= 1 && data.source.size() <= 32 &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShoppingItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.listName is string && data.listName.size() >= 1 && data.listName.size() <= 64 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+             data.quantity is string && data.quantity.size() <= 40 &&
+             data.category is string && data.category.size() <= 60 &&
+             data.bought is bool &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.amountMinorUnits is int && data.amountMinorUnits >= 0 && data.amountMinorUnits <= 100000000000 &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.merchant is string && data.merchant.size() <= 120 &&
+             data.note is string && data.note.size() <= 500 &&
+             data.occurredAtUtc is int && data.occurredAtUtc > 0 &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConversationTurn(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+             data.speaker in ['USER', 'ASSISTANT', 'SYSTEM'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+             data.source in ['live', 'text', 'search'] &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserMemory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.category in ['PREFERENCE', 'HABIT', 'GOAL', 'STYLE', 'CONTEXT'] &&
+             data.fact is string && data.fact.size() >= 1 && data.fact.size() <= 500 &&
+             data.evidenceSummary is string && data.evidenceSummary.size() <= 1000 &&
+             (data.confidence is number || data.confidence is float || data.confidence is int) && data.confidence >= 0.0 && data.confidence <= 1.0 &&
+             data.reinforcementCount is int && data.reinforcementCount >= 1 && data.reinforcementCount <= 10000 &&
+             data.pinned is bool &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidIntentSummary(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.toolName is string && data.toolName.size() >= 1 && data.toolName.size() <= 64 &&
+             data.intentLabel is string && data.intentLabel.size() >= 1 && data.intentLabel.size() <= 80 &&
+             data.userUtterance is string && data.userUtterance.size() <= 500 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 600 &&
+             (!('targetEntityId' in data) || data.targetEntityId == null || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+             data.status in ['PROPOSED', 'EXECUTED', 'CLARIFICATION', 'UNDONE', 'LIVE_TOOL', 'SEARCH', 'CONVERSATION'] &&
+             data.source in ['text', 'voice', 'live', 'search'] &&
+             data.keyEntitiesSummary is string && data.keyEntitiesSummary.size() <= 400 &&
+             data.timestampUtc is int && data.timestampUtc > 0 &&
+             data.deleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'timezoneId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'timezoneId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'timezoneId', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /tasks/{taskId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow create: if isOwner(userId) && isValidId(taskId) &&
+          incoming().keys().hasAll(['userId', 'title', 'description', 'status', 'priority', 'category', 'topThree', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'description', 'status', 'priority', 'dueAtUtc', 'category', 'topThree', 'followUpTarget', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidTask(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(taskId) &&
+          isValidTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'priority', 'dueAtUtc', 'category', 'topThree', 'followUpTarget', 'source', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /reminders/{reminderId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(reminderId);
+        allow create: if isOwner(userId) && isValidId(reminderId) &&
+          incoming().keys().hasAll(['userId', 'title', 'triggerAtUtc', 'timezoneId', 'state', 'recurrenceFreq', 'recurrenceInterval', 'priority', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'triggerAtUtc', 'timezoneId', 'state', 'recurrenceFreq', 'recurrenceInterval', 'priority', 'linkedTaskId', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidReminder(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(reminderId) &&
+          isValidReminder(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'triggerAtUtc', 'timezoneId', 'state', 'recurrenceFreq', 'recurrenceInterval', 'priority', 'linkedTaskId', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(reminderId);
+      }
+
+      match /notes/{noteId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow create: if isOwner(userId) && isValidId(noteId) &&
+          incoming().keys().hasAll(['userId', 'title', 'body', 'tags', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'body', 'tags', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidNote(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(noteId) &&
+          isValidNote(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'tags', 'source', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      match /ideas/{ideaId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(ideaId);
+        allow create: if isOwner(userId) && isValidId(ideaId) &&
+          incoming().keys().hasAll(['userId', 'title', 'description', 'module', 'category', 'priority', 'status', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'description', 'module', 'category', 'priority', 'status', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidIdea(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(ideaId) &&
+          isValidIdea(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'module', 'category', 'priority', 'status', 'source', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(ideaId);
+      }
+
+      match /shopping/{itemId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().keys().hasAll(['userId', 'listName', 'name', 'quantity', 'category', 'bought', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'listName', 'name', 'quantity', 'category', 'bought', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidShoppingItem(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidShoppingItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['listName', 'name', 'quantity', 'category', 'bought', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      match /expenses/{expenseId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(expenseId);
+        allow create: if isOwner(userId) && isValidId(expenseId) &&
+          incoming().keys().hasAll(['userId', 'amountMinorUnits', 'currency', 'category', 'merchant', 'note', 'occurredAtUtc', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'amountMinorUnits', 'currency', 'category', 'merchant', 'note', 'occurredAtUtc', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidExpense(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amountMinorUnits', 'currency', 'category', 'merchant', 'note', 'occurredAtUtc', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(expenseId);
+      }
+
+      match /conversations/{turnId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(turnId);
+        allow create: if isOwner(userId) && isValidId(turnId) &&
+          incoming().keys().hasAll(['userId', 'sessionId', 'speaker', 'text', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'sessionId', 'speaker', 'text', 'source', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidConversationTurn(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(turnId) &&
+          isValidConversationTurn(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['sessionId', 'speaker', 'text', 'source', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(turnId);
+      }
+
+      match /memories/{memoryId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow create: if isOwner(userId) && isValidId(memoryId) &&
+          incoming().keys().hasAll(['userId', 'category', 'fact', 'evidenceSummary', 'confidence', 'reinforcementCount', 'pinned', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'category', 'fact', 'evidenceSummary', 'confidence', 'reinforcementCount', 'pinned', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidUserMemory(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(memoryId) &&
+          isValidUserMemory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'fact', 'evidenceSummary', 'confidence', 'reinforcementCount', 'pinned', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      match /intent_history/{summaryId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(summaryId);
+        allow create: if isOwner(userId) && isValidId(summaryId) &&
+          incoming().keys().hasAll(['userId', 'toolName', 'intentLabel', 'userUtterance', 'summary', 'status', 'source', 'keyEntitiesSummary', 'timestampUtc', 'deleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'toolName', 'intentLabel', 'userUtterance', 'summary', 'targetEntityId', 'status', 'source', 'keyEntitiesSummary', 'timestampUtc', 'deleted', 'createdAt', 'updatedAt']) &&
+          isValidIntentSummary(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(summaryId) &&
+          isValidIntentSummary(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['toolName', 'intentLabel', 'userUtterance', 'summary', 'targetEntityId', 'status', 'source', 'keyEntitiesSummary', 'timestampUtc', 'deleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(summaryId);
+      }
+    }
+  }
+}

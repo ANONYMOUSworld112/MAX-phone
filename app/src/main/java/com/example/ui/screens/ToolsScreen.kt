@@ -1,0 +1,1600 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.FocusSessionEntity
+import com.example.data.local.ShoppingItemEntity
+import com.example.data.repository.formatInr
+import com.example.data.repository.formatShortTime
+import com.example.platform.ContactCandidate
+import com.example.ui.FocusTimerState
+import com.example.ui.ImageStudioUiState
+import com.example.ui.PomodoroPhase
+import com.example.ui.WebSearchUiState
+import com.example.ui.theme.MonoFontFamily
+import java.util.Calendar
+import java.util.Locale
+
+private val webSearchStarters = listOf(
+    "Latest AI & Android news today",
+    "Gold price in India today",
+    "Upcoming Indian cricket matches",
+    "Best study techniques backed by research"
+)
+
+private val imageCreateStarters = listOf(
+    "Minimalist futuristic workspace desk with glowing cyan accents, studio lighting",
+    "Watercolor illustration of monsoon rain over a cozy Mumbai cafe",
+    "Clean isometric 3D icon of a glowing neural notebook"
+)
+
+@Composable
+fun ToolsScreen(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    webSearchState: WebSearchUiState,
+    imageStudioState: ImageStudioUiState,
+    shoppingItems: List<ShoppingItemEntity>,
+    expenses: List<ExpenseEntity>,
+    focusState: FocusTimerState,
+    focusSessions: List<FocusSessionEntity>,
+    hasContactsPermission: Boolean,
+    onAskGoogleSearch: (String) -> Unit,
+    onClearWebSearch: () -> Unit,
+    onSetImageMode: (String) -> Unit,
+    onUpdateImagePrompt: (String) -> Unit,
+    onPickImageForEdit: () -> Unit,
+    onClearSourceImage: () -> Unit,
+    onUseGeneratedAsEditSource: () -> Unit,
+    onRunImageStudio: () -> Unit,
+    onAddShopping: (name: String, qty: String, category: String) -> Unit,
+    onToggleShoppingBought: (String) -> Unit,
+    onDeleteShopping: (String) -> Unit,
+    onAddExpense: (amountInr: Double, category: String, merchant: String, note: String) -> Unit,
+    onDeleteExpense: (String) -> Unit,
+    onSelectFocusDuration: (Int, String) -> Unit,
+    onSelectPomodoroPhase: (PomodoroPhase) -> Unit = {},
+    onUpdateFocusLabel: (String) -> Unit = {},
+    onStartFocus: () -> Unit,
+    onPauseFocus: () -> Unit,
+    onResetFocus: () -> Unit,
+    onCompleteFocusEarly: () -> Unit = {},
+    onRequestContactsPermission: () -> Unit,
+    onSearchContacts: (String) -> List<ContactCandidate>,
+    onDialCandidate: (ContactCandidate) -> Unit
+) {
+    var showAddShopping by remember { mutableStateOf(false) }
+    var showAddExpense by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedTab == 0,
+                    onClick = { onSelectTab(0) },
+                    label = { Text("Web Search") },
+                    leadingIcon = { Icon(Icons.Rounded.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("tools_tab_web")
+                )
+                FilterChip(
+                    selected = selectedTab == 1,
+                    onClick = { onSelectTab(1) },
+                    label = { Text("Image Studio") },
+                    leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("tools_tab_studio")
+                )
+                FilterChip(
+                    selected = selectedTab == 2,
+                    onClick = { onSelectTab(2) },
+                    label = { Text("Shop") },
+                    leadingIcon = { Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("tools_tab_shop")
+                )
+                FilterChip(
+                    selected = selectedTab == 3,
+                    onClick = { onSelectTab(3) },
+                    label = { Text("Expenses") },
+                    leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("tools_tab_expenses")
+                )
+                FilterChip(
+                    selected = selectedTab == 4,
+                    onClick = { onSelectTab(4) },
+                    label = { Text("Focus") },
+                    leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("tools_tab_focus")
+                )
+                FilterChip(
+                    selected = selectedTab == 5,
+                    onClick = { onSelectTab(5) },
+                    label = { Text("Dialer") },
+                    leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.testTag("tools_tab_dialer")
+                )
+            }
+
+            when (selectedTab) {
+                0 -> GoogleSearchSubTab(
+                    state = webSearchState,
+                    onSearch = onAskGoogleSearch,
+                    onClear = onClearWebSearch
+                )
+                1 -> ImageStudioSubTab(
+                    state = imageStudioState,
+                    onSetMode = onSetImageMode,
+                    onUpdatePrompt = onUpdateImagePrompt,
+                    onPickImage = onPickImageForEdit,
+                    onClearSourceImage = onClearSourceImage,
+                    onUseGeneratedAsEditSource = onUseGeneratedAsEditSource,
+                    onRun = onRunImageStudio
+                )
+                2 -> ShoppingSubTab(
+                    items = shoppingItems,
+                    onOpenAdd = { showAddShopping = true },
+                    onToggleBought = onToggleShoppingBought,
+                    onDelete = onDeleteShopping
+                )
+                3 -> ExpensesSubTab(
+                    expenses = expenses,
+                    onOpenAdd = { showAddExpense = true },
+                    onDelete = onDeleteExpense
+                )
+                4 -> FocusSubTab(
+                    focusState = focusState,
+                    sessions = focusSessions,
+                    onSelectPhase = onSelectPomodoroPhase,
+                    onUpdateLabel = onUpdateFocusLabel,
+                    onSelectDuration = onSelectFocusDuration,
+                    onStart = onStartFocus,
+                    onPause = onPauseFocus,
+                    onReset = onResetFocus,
+                    onCompleteEarly = onCompleteFocusEarly
+                )
+                else -> DialerSubTab(
+                    hasPermission = hasContactsPermission,
+                    onRequestPermission = onRequestContactsPermission,
+                    onSearchContacts = onSearchContacts,
+                    onDialCandidate = onDialCandidate
+                )
+            }
+        }
+    }
+
+    if (showAddShopping) {
+        AddShoppingDialog(
+            onDismiss = { showAddShopping = false },
+            onSave = { name, qty, cat ->
+                onAddShopping(name, qty, cat)
+                showAddShopping = false
+            }
+        )
+    }
+
+    if (showAddExpense) {
+        AddExpenseDialog(
+            onDismiss = { showAddExpense = false },
+            onSave = { amt, cat, merchant, note ->
+                onAddExpense(amt, cat, merchant, note)
+                showAddExpense = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun GoogleSearchSubTab(
+    state: WebSearchUiState,
+    onSearch: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "web_search_header") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.TravelExplore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("Google Search Grounding", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Real-time verified answers with web citations",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("web_search_input"),
+                        placeholder = { Text("Ask about live news, prices, weather, facts...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (query.isNotBlank()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear query")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearch(query) })
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSearch(query) },
+                            enabled = query.isNotBlank() && state !is WebSearchUiState.Searching,
+                            modifier = Modifier.testTag("web_search_submit_button")
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Search with Google")
+                        }
+                        if (state is WebSearchUiState.Result || state is WebSearchUiState.Error) {
+                            OutlinedButton(onClick = onClear) { Text("Clear") }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        webSearchStarters.forEachIndexed { idx, starter ->
+                            AssistChip(
+                                onClick = {
+                                    query = starter
+                                    onSearch(starter)
+                                },
+                                label = { Text(starter, maxLines = 1) },
+                                modifier = Modifier.testTag("web_starter_$idx")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        when (state) {
+            WebSearchUiState.Idle -> {
+                item(key = "web_idle") {
+                    OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Ask any up-to-date question above—or ask MAX Live by voice—and MAX will search Google and cite verified web sources.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(18.dp)
+                        )
+                    }
+                }
+            }
+            is WebSearchUiState.Searching -> {
+                item(key = "web_loading") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                            Column {
+                                Text("Searching Google...", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    state.query,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            is WebSearchUiState.Error -> {
+                item(key = "web_error") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Search couldn't complete", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                            Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Button(onClick = { onSearch(state.query) }) {
+                                Text("Retry Search")
+                            }
+                        }
+                    }
+                }
+            }
+            is WebSearchUiState.Result -> {
+                val res = state.result
+                item(key = "web_answer") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = res.query,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = res.answerText,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+
+                            if (res.sources.isNotEmpty()) {
+                                Text(
+                                    text = "Grounded Web Sources (${res.sources.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    res.sources.forEachIndexed { idx, src ->
+                                        Surface(
+                                            onClick = {
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(src.uri)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                runCatching { context.startActivity(intent) }
+                                            },
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("web_source_$idx")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(src.title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                                    Text(
+                                                        src.uri,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                Icon(
+                                                    Icons.AutoMirrored.Rounded.OpenInNew,
+                                                    contentDescription = "Open web source",
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageStudioSubTab(
+    state: ImageStudioUiState,
+    onSetMode: (String) -> Unit,
+    onUpdatePrompt: (String) -> Unit,
+    onPickImage: () -> Unit,
+    onClearSourceImage: () -> Unit,
+    onUseGeneratedAsEditSource: () -> Unit,
+    onRun: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "image_studio_controls") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("AI Image Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Create original images or edit photos with Gemini",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = state.mode == "CREATE",
+                            onClick = { onSetMode("CREATE") },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            modifier = Modifier.testTag("studio_mode_create")
+                        ) { Text("Create Image") }
+                        SegmentedButton(
+                            selected = state.mode == "EDIT",
+                            onClick = { onSetMode("EDIT") },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            modifier = Modifier.testTag("studio_mode_edit")
+                        ) { Text("Edit Photo") }
+                    }
+
+                    if (state.mode == "EDIT") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = onPickImage,
+                                modifier = Modifier.testTag("studio_pick_photo_button")
+                            ) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (state.sourceBitmap == null) "Pick Photo" else "Change Photo")
+                            }
+                            if (state.sourceBitmap != null) {
+                                TextButton(onClick = onClearSourceImage) { Text("Clear") }
+                            }
+                        }
+
+                        if (state.sourceBitmap != null) {
+                            Image(
+                                bitmap = state.sourceBitmap.asImageBitmap(),
+                                contentDescription = "Selected source photo to edit",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                            )
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "Pick a photo using Android Photo Picker (no storage permission needed), then describe your edit.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = state.prompt,
+                        onValueChange = onUpdatePrompt,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_prompt_input"),
+                        label = {
+                            Text(if (state.mode == "EDIT") "Describe the edit (e.g. 'Turn background into golden sunset')" else "Describe the image to create")
+                        },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+
+                    if (state.mode == "CREATE") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            imageCreateStarters.forEachIndexed { idx, starter ->
+                                AssistChip(
+                                    onClick = { onUpdatePrompt(starter) },
+                                    label = { Text(starter.take(36) + "...", maxLines = 1) },
+                                    modifier = Modifier.testTag("studio_starter_$idx")
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onRun,
+                        enabled = !state.isGenerating && state.prompt.isNotBlank() && (state.mode == "CREATE" || state.sourceBitmap != null),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("studio_generate_button")
+                    ) {
+                        if (state.isGenerating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(state.statusMessage ?: "Generating image...")
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (state.mode == "EDIT") "Apply AI Edit" else "Create Image")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.errorMessage != null) {
+            item(key = "studio_error") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.generatedBitmap != null) {
+            item(key = "studio_result") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Generated Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            OutlinedButton(
+                                onClick = onUseGeneratedAsEditSource,
+                                modifier = Modifier.testTag("studio_edit_result_button")
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Edit This Result")
+                            }
+                        }
+
+                        Image(
+                            bitmap = state.generatedBitmap.asImageBitmap(),
+                            contentDescription = "AI generated image result",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShoppingSubTab(
+    items: List<ShoppingItemEntity>,
+    onOpenAdd: () -> Unit,
+    onToggleBought: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${items.count { !it.bought }} to buy • ${items.count { it.bought }} bought",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Button(onClick = onOpenAdd, modifier = Modifier.testTag("shopping_add_button")) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Add Item")
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (items.isEmpty()) {
+                item {
+                    OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Shopping list is clear. Say \"Add milk and bread to shopping\" or tap Add Item.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(18.dp)
+                        )
+                    }
+                }
+            } else {
+                items(items, key = { it.id }) { item ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = item.bought,
+                                onCheckedChange = { onToggleBought(item.id) }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textDecoration = if (item.bought) TextDecoration.LineThrough else TextDecoration.None
+                                )
+                                Text(
+                                    text = "Qty: ${item.quantity} • ${item.category}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { onDelete(item.id) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove item")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpensesSubTab(
+    expenses: List<ExpenseEntity>,
+    onOpenAdd: () -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val totalMinorUnits = expenses.sumOf { it.amountMinorUnits }
+    val byCategory = expenses.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.amountMinorUnits } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Total Logged Spend",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = formatInr(totalMinorUnits),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = MonoFontFamily),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (byCategory.isNotEmpty()) {
+                        val topCat = byCategory.maxByOrNull { it.value }
+                        Text(
+                            text = "Top category: ${topCat?.key} (${formatInr(topCat?.value ?: 0L)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+                Button(onClick = onOpenAdd, modifier = Modifier.testTag("expense_add_button")) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Log ₹")
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (expenses.isEmpty()) {
+                item {
+                    OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No expenses logged yet. Stored in exact integer paise (INR) with zero rounding drift.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(18.dp)
+                        )
+                    }
+                }
+            } else {
+                items(expenses, key = { it.id }) { exp ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = exp.merchant.ifBlank { exp.note.ifBlank { exp.category } },
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "${exp.category} • ${formatShortTime(exp.occurredAtUtc)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = formatInr(exp.amountMinorUnits),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            IconButton(onClick = { onDelete(exp.id) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete expense")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val focusLabelPresets = listOf("Deep Focus", "Study Sprint", "Coding", "Reading")
+
+@Composable
+private fun FocusSubTab(
+    focusState: FocusTimerState,
+    sessions: List<FocusSessionEntity>,
+    onSelectPhase: (PomodoroPhase) -> Unit,
+    onUpdateLabel: (String) -> Unit,
+    onSelectDuration: (Int, String) -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onReset: () -> Unit,
+    onCompleteEarly: () -> Unit
+) {
+    val totalSeconds = (focusState.plannedMinutes * 60).coerceAtLeast(1)
+    val rawProgress = (focusState.remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pomodoro_ring_progress"
+    )
+    val mm = focusState.remainingSeconds / 60
+    val ss = focusState.remainingSeconds % 60
+    val timeText = String.format(Locale.US, "%02d:%02d", mm, ss)
+
+    val activeColor = when (focusState.phase) {
+        PomodoroPhase.FOCUS -> MaterialTheme.colorScheme.primary
+        PomodoroPhase.SHORT_BREAK -> MaterialTheme.colorScheme.secondary
+        PomodoroPhase.LONG_BREAK -> MaterialTheme.colorScheme.tertiary
+    }
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val isPausedMidway = !focusState.isRunning && focusState.remainingSeconds in 1 until totalSeconds
+
+    // Compute today's focus stats from Room FocusSessionEntity history
+    val startOfToday = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val completedSessionsToday = sessions.filter {
+        it.status == "COMPLETED" && it.endedAtUtc >= startOfToday &&
+            !it.label.contains("Break", ignoreCase = true)
+    }
+    val totalMinutesToday = completedSessionsToday.sumOf { it.completedMinutes }
+    val totalCompletedAllTime = sessions.count { it.status == "COMPLETED" }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Primary Pomodoro Timer Card
+        item(key = "pomodoro_card") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(
+                    width = if (focusState.isRunning) 1.5.dp else 1.dp,
+                    color = if (focusState.isRunning) activeColor.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Pomodoro Phase Segmented Selector (Focus 25m / Short Break 5m / Long Break 15m)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        PomodoroPhase.entries.forEachIndexed { idx, phase ->
+                            SegmentedButton(
+                                selected = focusState.phase == phase,
+                                enabled = !focusState.isRunning,
+                                onClick = { onSelectPhase(phase) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, PomodoroPhase.entries.size),
+                                modifier = Modifier.testTag("pomodoro_phase_${phase.name.lowercase()}")
+                            ) {
+                                Text(phase.shortLabel, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+
+                    // 4-Pomodoro Cycle Progress Dots
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val filledDots = focusState.completedPomodorosInCycle.coerceIn(0, 4)
+                        repeat(4) { index ->
+                            val isFilled = index < filledDots
+                            val isCurrent = index == filledDots && focusState.phase == PomodoroPhase.FOCUS && focusState.isRunning
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isCurrent) 12.dp else 10.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isFilled -> activeColor
+                                            isCurrent -> activeColor.copy(alpha = 0.45f)
+                                            else -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                    )
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Cycle ${focusState.completedPomodorosInCycle}/4 • ${focusState.phase.displayName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // Circular Progress Ring with Subtle Radial Glow
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(210.dp)
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val center = this.center
+                            val glowRadius = size.minDimension * 0.5f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        activeColor.copy(alpha = if (focusState.isRunning) 0.18f else 0.08f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = glowRadius
+                                ),
+                                radius = glowRadius,
+                                center = center
+                            )
+                            val strokeWidth = 14.dp.toPx()
+                            val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            drawArc(
+                                color = trackColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = stroke
+                            )
+                            drawArc(
+                                color = activeColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedProgress,
+                                useCenter = false,
+                                style = stroke
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                color = activeColor.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        focusState.isRunning -> "ACTIVE"
+                                        isPausedMidway -> "PAUSED"
+                                        else -> "READY"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = activeColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = timeText,
+                                style = MaterialTheme.typography.displayMedium.copy(fontFamily = MonoFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("focus_timer_readout")
+                            )
+                            Text(
+                                text = focusState.label.ifBlank { focusState.phase.displayName },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Session Label Input + Quick Presets (when in Focus phase and not running)
+                    if (focusState.phase == PomodoroPhase.FOCUS) {
+                        OutlinedTextField(
+                            value = focusState.label,
+                            onValueChange = onUpdateLabel,
+                            enabled = !focusState.isRunning,
+                            label = { Text("Focus Session Label") },
+                            placeholder = { Text("e.g., Deep Focus, DBMS Notes") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("focus_label_input")
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            focusLabelPresets.forEach { preset ->
+                                AssistChip(
+                                    onClick = { onUpdateLabel(preset) },
+                                    enabled = !focusState.isRunning,
+                                    label = { Text(preset) }
+                                )
+                            }
+                        }
+
+                        // Duration chips (25m Pomodoro highlighted as default)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(15, 25, 45, 60).forEach { mins ->
+                                FilterChip(
+                                    selected = focusState.plannedMinutes == mins,
+                                    enabled = !focusState.isRunning,
+                                    onClick = { onSelectDuration(mins, focusState.label) },
+                                    label = { Text(if (mins == 25) "25m Pomodoro" else "${mins}m") },
+                                    modifier = Modifier.testTag("focus_duration_${mins}m")
+                                )
+                            }
+                        }
+                    }
+
+                    // Action Buttons (Start/Pause, Reset, Finish & Log)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = if (focusState.isRunning) onPause else onStart,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("focus_start_pause_button")
+                        ) {
+                            Icon(
+                                imageVector = if (focusState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    focusState.isRunning -> "Pause"
+                                    isPausedMidway -> "Resume"
+                                    else -> "Start ${focusState.plannedMinutes}m"
+                                }
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onReset,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("focus_reset_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reset")
+                        }
+                    }
+
+                    if (focusState.isRunning || isPausedMidway) {
+                        TextButton(
+                            onClick = onCompleteEarly,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("focus_complete_now_button")
+                        ) {
+                            Icon(Icons.Rounded.Done, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Finish & Log Session Now")
+                        }
+                    }
+
+                    // Alert notice caption
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Alerts with chime, vibration & notification upon completion",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Today's Pomodoro Summary Stats Row
+        item(key = "pomodoro_stats") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PomodoroStatCard(
+                    label = "Today",
+                    value = "${completedSessionsToday.size}",
+                    sub = "Pomodoros",
+                    modifier = Modifier.weight(1f)
+                )
+                PomodoroStatCard(
+                    label = "Focus Time",
+                    value = "${totalMinutesToday}m",
+                    sub = "Logged today",
+                    modifier = Modifier.weight(1f)
+                )
+                PomodoroStatCard(
+                    label = "All History",
+                    value = "$totalCompletedAllTime",
+                    sub = "Completed",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Session History Section
+        item(key = "focus_history_header") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text("Pomodoro & Focus History (${sessions.size})", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+
+        if (sessions.isEmpty()) {
+            item(key = "empty_focus_history") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.SelfImprovement,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = "Start a 25-minute Pomodoro above. Completed focus sessions and breaks are automatically logged here and in MAX's history.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            items(sessions, key = { it.id }) { session ->
+                val isCompleted = session.status == "COMPLETED"
+                val isBreak = session.label.contains("Break", ignoreCase = true)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isBreak -> Icons.Rounded.Coffee
+                                    isCompleted -> Icons.Rounded.CheckCircle
+                                    else -> Icons.Rounded.Timer
+                                },
+                                contentDescription = null,
+                                tint = when {
+                                    isBreak -> MaterialTheme.colorScheme.secondary
+                                    isCompleted -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(session.label, style = MaterialTheme.typography.titleSmall)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        color = if (isCompleted) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = session.status,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isCompleted) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${session.completedMinutes}/${session.plannedMinutes} min",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            formatShortTime(session.endedAtUtc),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PomodoroStatCard(
+    label: String,
+    value: String,
+    sub: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = MonoFontFamily),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DialerSubTab(
+    hasPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onSearchContacts: (String) -> List<ContactCandidate>,
+    onDialCandidate: (ContactCandidate) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<ContactCandidate>>(emptyList()) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+        if (!hasPermission) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Contacts, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Safe Contact Lookup & Dialer", style = MaterialTheme.typography.titleMedium)
+                    }
+                    Text(
+                        text = "MAX requests Contacts access only when you want to search by name. MAX always shows matching contacts for confirmation and hands off to Android's native dialer (ACTION_DIAL)—never placing a silent call.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onRequestPermission,
+                        modifier = Modifier.testTag("contacts_permission_button")
+                    ) {
+                        Text("Grant Contacts Permission")
+                    }
+                }
+            }
+        } else {
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    results = onSearchContacts(it)
+                },
+                label = { Text("Search contact name or number") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dialer_search_input"),
+                shape = RoundedCornerShape(16.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val displayed = if (query.isBlank() && results.isEmpty()) onSearchContacts("") else results
+                if (displayed.isEmpty()) {
+                    item {
+                        OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No matching contacts found on this device.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(displayed, key = { "${it.id}_${it.phoneNumber}" }) { candidate ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(candidate.displayName, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "${candidate.phoneNumber} • ${candidate.label}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(onClick = { onDialCandidate(candidate) }) {
+                                    Icon(Icons.Rounded.Call, contentDescription = "Open dialer", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Dial")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddShoppingDialog(
+    onDismiss: () -> Unit,
+    onSave: (name: String, qty: String, cat: String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var qty by remember { mutableStateOf("1") }
+    var cat by remember { mutableStateOf("Groceries") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Shopping Item") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Item name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = qty, onValueChange = { qty = it }, label = { Text("Quantity (e.g., 1L, 2 packs)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = cat, onValueChange = { cat = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(name, qty, cat) }, enabled = name.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun AddExpenseDialog(
+    onDismiss: () -> Unit,
+    onSave: (amountInr: Double, cat: String, merchant: String, note: String) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Food") }
+    var merchant by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Log Expense (INR ₹)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Amount in ₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Food", "Travel", "Bills", "Study", "Other").forEach { c ->
+                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                    }
+                }
+                OutlinedTextField(value = merchant, onValueChange = { merchant = it }, label = { Text("Merchant / Place") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            val parsed = amountText.toDoubleOrNull()
+            Button(
+                onClick = { if (parsed != null && parsed > 0) onSave(parsed, category, merchant, note) },
+                enabled = parsed != null && parsed > 0
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}

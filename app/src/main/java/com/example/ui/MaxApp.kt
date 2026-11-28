@@ -1,0 +1,853 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FolderSpecial
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.core.ExecutionUiStatus
+import com.example.data.remote.GoogleAuthHelper
+import com.example.ui.screens.CommandHomeScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.SettingsPrivacyScreen
+import com.example.ui.screens.TasksRemindersScreen
+import com.example.ui.screens.TodayScreen
+import com.example.ui.screens.ToolsScreen
+import com.example.ui.screens.VaultScreen
+import com.example.ui.theme.MaxTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+const val ROUTE_COMMAND = "command"
+const val ROUTE_TODAY = "today"
+const val ROUTE_TASKS = "tasks"
+const val ROUTE_VAULT = "vault"
+const val ROUTE_TOOLS = "tools"
+const val ROUTE_SETTINGS = "settings"
+
+private data class NavDest(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val primaryDestinations = listOf(
+    NavDest(ROUTE_COMMAND, "Live", Icons.Rounded.GraphicEq),
+    NavDest(ROUTE_TODAY, "Today", Icons.Rounded.Today),
+    NavDest(ROUTE_TASKS, "Tasks", Icons.Rounded.CheckCircle),
+    NavDest(ROUTE_VAULT, "Vault", Icons.Rounded.FolderSpecial),
+    NavDest(ROUTE_TOOLS, "Tools", Icons.Rounded.Build)
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MaxApp(viewModel: MaxViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val taskCategories by viewModel.taskCategories.collectAsStateWithLifecycle()
+    val taskTags by viewModel.taskTags.collectAsStateWithLifecycle()
+    val taskSteps by viewModel.taskSteps.collectAsStateWithLifecycle()
+    val todayCategoryFilter by viewModel.todayCategoryFilter.collectAsStateWithLifecycle()
+    val tasksCategoryFilter by viewModel.tasksCategoryFilter.collectAsStateWithLifecycle()
+    val tasksTagFilter by viewModel.tasksTagFilter.collectAsStateWithLifecycle()
+    val tasksSubFilter by viewModel.tasksSubFilter.collectAsStateWithLifecycle()
+    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+    val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val ideas by viewModel.ideas.collectAsStateWithLifecycle()
+    val vocabulary by viewModel.vocabulary.collectAsStateWithLifecycle()
+    val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
+    val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+    val focusSessions by viewModel.focusSessions.collectAsStateWithLifecycle()
+    val receipts by viewModel.receipts.collectAsStateWithLifecycle()
+    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
+    val executionStatus by viewModel.executionStatus.collectAsStateWithLifecycle()
+    val speechState by viewModel.speechState.collectAsStateWithLifecycle()
+    val liveState by viewModel.liveState.collectAsStateWithLifecycle()
+    val commandStage by viewModel.commandStage.collectAsStateWithLifecycle()
+    val commandInputText by viewModel.commandInputText.collectAsStateWithLifecycle()
+    val focusState by viewModel.focusState.collectAsStateWithLifecycle()
+    val breakdownDialog by viewModel.breakdownDialog.collectAsStateWithLifecycle()
+    val duplicateIdeaPrompt by viewModel.duplicateIdeaPrompt.collectAsStateWithLifecycle()
+    val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
+    val vaultSearchPrefill by viewModel.vaultSearchPrefill.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
+    val memories by viewModel.memories.collectAsStateWithLifecycle()
+    val conversationTurns by viewModel.conversationTurns.collectAsStateWithLifecycle()
+    val recentIntentSummaries by viewModel.recentIntentSummaries.collectAsStateWithLifecycle()
+    val learningState by viewModel.learningState.collectAsStateWithLifecycle()
+    val webSearchState by viewModel.webSearchState.collectAsStateWithLifecycle()
+    val imageStudioState by viewModel.imageStudioState.collectAsStateWithLifecycle()
+    val selectedVaultTab by viewModel.selectedVaultTab.collectAsStateWithLifecycle()
+    val selectedToolsTab by viewModel.selectedToolsTab.collectAsStateWithLifecycle()
+    val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showSettingsOverlay by remember { mutableStateOf(false) }
+    var isSigningIn by remember { mutableStateOf(false) }
+    var authErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Silent auto sign-in & persisted Firebase Auth session restore on startup
+    LaunchedEffect(Unit) {
+        GoogleAuthHelper.attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = scope,
+            onAuthSuccess = {
+                viewModel.onAuthStateChanged(triggerSync = true)
+            },
+            onUnauthenticated = { viewModel.refreshCapabilities() }
+        )
+    }
+
+    // If a persisted Firebase Auth session is already active, skip onboarding automatically
+    LaunchedEffect(authState.isSignedIn, preferences.onboardingComplete) {
+        if (authState.isSignedIn && !preferences.onboardingComplete) {
+            viewModel.completeOnboarding(aiConsent = true)
+        }
+    }
+
+    // Just-in-time runtime permission launchers
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshCapabilities()
+        if (granted) {
+            viewModel.startGeminiLive()
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Microphone permission denied. You can still type commands anytime.")
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshCapabilities()
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                if (granted) "Reminder notifications enabled." else "Notifications remain disabled; enable them in OS Settings for alerts."
+            )
+        }
+    }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshCapabilities()
+        val pendingQuery = contactDisambiguation?.query
+        if (granted && pendingQuery != null) {
+            viewModel.searchContactsForDial(pendingQuery)
+        } else if (!granted) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Contacts permission denied. MAX will not access your contacts.")
+            }
+        }
+    }
+
+    // Zero-permission Android Photo Picker for AI Image Editing (Play Policy compliant)
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bitmap = decodeBitmapFromUri(context, uri)
+                if (bitmap != null) {
+                    viewModel.setImageStudioSourceBitmap(bitmap)
+                } else {
+                    snackbarHostState.showSnackbar("Could not load selected photo. Please try another image.")
+                }
+            }
+        }
+    }
+
+    val triggerGoogleSignIn: (onComplete: () -> Unit) -> Unit = { onComplete ->
+        isSigningIn = true
+        authErrorMessage = null
+        GoogleAuthHelper.onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            scope = scope,
+            onAuthSuccess = {
+                isSigningIn = false
+                authErrorMessage = null
+                viewModel.onAuthStateChanged(triggerSync = true)
+                onComplete()
+            },
+            onAuthError = { err ->
+                isSigningIn = false
+                authErrorMessage = err
+                scope.launch { snackbarHostState.showSnackbar(err) }
+            },
+            onAuthCancelled = {
+                isSigningIn = false
+                authErrorMessage = "Google Sign-In was cancelled. You can retry or continue in Local Guest mode."
+                scope.launch { snackbarHostState.showSnackbar("Google Sign-In cancelled.") }
+            }
+        )
+    }
+
+    MaxTheme(preference = preferences.themePreference) {
+        if (!preferences.onboardingComplete) {
+            OnboardingScreen(
+                isSigningIn = isSigningIn,
+                authErrorMessage = authErrorMessage,
+                onContinueGoogle = { aiConsent ->
+                    triggerGoogleSignIn {
+                        viewModel.completeOnboarding(aiConsent)
+                    }
+                },
+                onStartGuest = { aiConsent ->
+                    viewModel.completeOnboarding(aiConsent)
+                }
+            )
+            return@MaxTheme
+        }
+
+        if (showSettingsOverlay) {
+            BackHandler { showSettingsOverlay = false }
+            SettingsPrivacyScreen(
+                preferences = preferences,
+                authState = authState,
+                isSigningIn = isSigningIn,
+                pendingSyncCount = pendingSyncCount,
+                capabilities = capabilities,
+                receipts = receipts,
+                onBack = { showSettingsOverlay = false },
+                onSignInGoogle = { triggerGoogleSignIn {} },
+                onSyncNow = { viewModel.syncWithCloud() },
+                onSignOut = {
+                    GoogleAuthHelper.signOut(credentialManager, scope) {
+                        viewModel.onSignedOut()
+                    }
+                },
+                onSetAiConsent = viewModel::setAiConsent,
+                onSetPrivateMode = viewModel::setPrivateMode,
+                onSetTtsFeedback = viewModel::setTtsFeedback,
+                onSetQuietHours = viewModel::setQuietHours,
+                onSetTheme = viewModel::setThemePreference,
+                onOpenAppSettings = { openAppDetailsSettings(context) },
+                onExportJson = {
+                    viewModel.exportJson { json ->
+                        shareJsonExport(context, json)
+                    }
+                },
+                onWipeAllData = viewModel::wipeAllLocalData,
+                onUndoOperation = viewModel::undoOperation
+            )
+            return@MaxTheme
+        }
+
+        val sessionKey = authState.uid ?: "guest"
+        key(sessionKey) {
+        val navController = rememberNavController()
+        val backStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = backStackEntry?.destination?.route ?: ROUTE_COMMAND
+
+        // Listen for banner/undo events
+        LaunchedEffect(Unit) {
+            viewModel.bannerEvents.collect { event ->
+                val result = snackbarHostState.showSnackbar(
+                    message = event.message,
+                    actionLabel = if (event.undoOperationId != null) "Undo" else null,
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed && event.undoOperationId != null) {
+                    viewModel.undoOperation(event.undoOperationId)
+                }
+            }
+        }
+
+        // Listen for tool-triggered navigation (e.g. "Daily overview", "Search vault", "Start focus")
+        LaunchedEffect(Unit) {
+            viewModel.navigationRequests.collect { targetRoute ->
+                navController.navigate(targetRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+        }
+
+        val navigateToTab: (String) -> Unit = { route ->
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useRail) {
+                    NavigationRail(
+                        modifier = Modifier.testTag("max_navigation_rail")
+                    ) {
+                        primaryDestinations.forEach { dest ->
+                            NavigationRailItem(
+                                selected = currentRoute == dest.route,
+                                onClick = { navigateToTab(dest.route) },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.label) },
+                                modifier = Modifier.testTag("rail_${dest.route}")
+                            )
+                        }
+                    }
+                }
+
+                Scaffold(
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        Column {
+                            TopAppBar(
+                                title = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "MAX",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = primaryDestinations.firstOrNull { it.route == currentRoute }?.label ?: "Command",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                actions = {
+                                    if (preferences.privateMode) {
+                                        IconButton(
+                                            onClick = { viewModel.setPrivateMode(false) },
+                                            modifier = Modifier.testTag("topbar_private_badge")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Shield,
+                                                contentDescription = "Private Mode active — tap to disable",
+                                                tint = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.refreshCapabilities()
+                                            showSettingsOverlay = true
+                                        },
+                                        modifier = Modifier.testTag("topbar_settings_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Settings,
+                                            contentDescription = "Privacy and Settings"
+                                        )
+                                    }
+                                }
+                            )
+
+                            // Global Execution Governor Bar with instant Stop button
+                            val running = executionStatus as? ExecutionUiStatus.Running
+                            if (running != null) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = buildString {
+                                                append(running.label)
+                                                if (running.queuedCount > 0) append(" (+${running.queuedCount} queued)")
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        TextButton(
+                                            onClick = { viewModel.stopEverything() },
+                                            modifier = Modifier.testTag("global_stop_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Stop")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    bottomBar = {
+                        if (!useRail) {
+                            NavigationBar(modifier = Modifier.testTag("max_navigation_bar")) {
+                                primaryDestinations.forEach { dest ->
+                                    NavigationBarItem(
+                                        selected = currentRoute == dest.route,
+                                        onClick = { navigateToTab(dest.route) },
+                                        icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                        label = { Text(dest.label, maxLines = 1) },
+                                        modifier = Modifier.testTag("nav_${dest.route}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = ROUTE_COMMAND
+                        ) {
+                            composable(ROUTE_COMMAND) {
+                                CommandHomeScreen(
+                                    liveState = liveState,
+                                    authState = authState,
+                                    isSigningIn = isSigningIn,
+                                    stage = commandStage,
+                                    inputText = commandInputText,
+                                    speechState = speechState,
+                                    activityMonitor = activityMonitor,
+                                    recentReceipts = receipts,
+                                    learnedMemoryCount = memories.size,
+                                    isLearningNow = learningState.isLearning,
+                                    privateMode = preferences.privateMode,
+                                    isOnline = viewModel.capabilities.isOnline(),
+                                    onStartGeminiLive = {
+                                        if (viewModel.capabilities.hasMicPermission()) {
+                                            viewModel.startGeminiLive()
+                                        } else {
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    },
+                                    onTogglePauseLive = {
+                                        if (viewModel.capabilities.hasMicPermission()) {
+                                            viewModel.togglePauseGeminiLive()
+                                        } else {
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    },
+                                    onStopGeminiLive = viewModel::stopGeminiLive,
+                                    onSwitchToListening = viewModel::switchLiveToListening,
+                                    onSpeakBriefing = viewModel::speakActivityBriefing,
+                                    onSelectLiveVoice = viewModel::selectLiveVoice,
+                                    onToggleMonitoring = viewModel::toggleActivityMonitoring,
+                                    onFinishActivityNow = viewModel::finishMonitoredActivityNow,
+                                    onDismissCompletedNotice = viewModel::dismissCompletedNotice,
+                                    onSignInGoogle = { triggerGoogleSignIn {} },
+                                    onOpenAiMemory = viewModel::openAiMemoryTab,
+                                    onOpenWebSearch = viewModel::openWebSearchTab,
+                                    onOpenImageStudio = viewModel::openImageStudioTab,
+                                    onInputChange = viewModel::updateCommandInput,
+                                    onSubmitCommand = viewModel::sendMessageOrCommand,
+                                    onToggleProposal = viewModel::toggleProposalSelection,
+                                    onEditProposalTitle = viewModel::editProposalTitle,
+                                    onEditProposalAmount = viewModel::editProposalAmount,
+                                    onShiftProposalReminderMinutes = viewModel::shiftProposalReminderMinutes,
+                                    onConfirmBatch = viewModel::confirmPreviewBatch,
+                                    onResetStage = viewModel::resetCommandStage,
+                                    onUndoOperation = viewModel::undoOperation,
+                                    onOpenSettings = {
+                                        viewModel.refreshCapabilities()
+                                        showSettingsOverlay = true
+                                    },
+                                    onOpenManualTasks = { navigateToTab(ROUTE_TASKS) }
+                                )
+                            }
+
+                            composable(ROUTE_TODAY) {
+                                TodayScreen(
+                                    tasks = tasks,
+                                    categories = taskCategories,
+                                    selectedCategory = todayCategoryFilter,
+                                    reminders = reminders,
+                                    activityMonitor = activityMonitor,
+                                    onSelectCategory = viewModel::selectTodayCategory,
+                                    onToggleTaskDone = viewModel::toggleTaskDone,
+                                    onMarkReminderDone = viewModel::markReminderDone,
+                                    onSnoozeReminder = { viewModel.snoozeReminder(it, 15) },
+                                    onSkipReminder = viewModel::skipReminder,
+                                    onNavigateToCommand = { navigateToTab(ROUTE_COMMAND) },
+                                    onNavigateToTasks = { navigateToTab(ROUTE_TASKS) },
+                                    onNavigateToHistory = { viewModel.openTasksTimelineHistory(todayCategoryFilter) }
+                                )
+                            }
+
+                            composable(ROUTE_TASKS) {
+                                TasksRemindersScreen(
+                                    tasks = tasks,
+                                    taskSteps = taskSteps,
+                                    categories = taskCategories,
+                                    tags = taskTags,
+                                    selectedCategory = tasksCategoryFilter,
+                                    selectedTag = tasksTagFilter,
+                                    taskFilter = tasksSubFilter,
+                                    reminders = reminders,
+                                    breakdownDialog = breakdownDialog,
+                                    notificationsEnabled = viewModel.capabilities.hasNotificationPermission(),
+                                    exactAlarmsEnabled = viewModel.capabilities.canScheduleExactAlarms(),
+                                    onSelectCategory = viewModel::selectTasksCategory,
+                                    onSelectTag = viewModel::selectTasksTag,
+                                    onSelectTaskFilter = viewModel::selectTasksSubFilter,
+                                    onAddCategory = viewModel::addCustomCategory,
+                                    onUpdateTaskCategoryAndTags = viewModel::updateTaskCategoryAndTags,
+                                    onAddTask = viewModel::addTaskManual,
+                                    onToggleTaskDone = viewModel::toggleTaskDone,
+                                    onToggleTopThree = viewModel::toggleTopThree,
+                                    onDeleteTask = viewModel::deleteTask,
+                                    onToggleTaskStep = viewModel::toggleTaskStep,
+                                    onRequestBreakdown = viewModel::requestAiTaskBreakdown,
+                                    onUpdateBreakdownStep = viewModel::updateBreakdownStep,
+                                    onRemoveBreakdownStep = viewModel::removeBreakdownStep,
+                                    onSaveBreakdown = viewModel::saveApprovedBreakdown,
+                                    onDismissBreakdown = viewModel::dismissBreakdownDialog,
+                                    onAddReminder = viewModel::addReminderManual,
+                                    onMarkReminderDone = viewModel::markReminderDone,
+                                    onSnoozeReminder = { viewModel.snoozeReminder(it, 15) },
+                                    onSkipReminder = viewModel::skipReminder,
+                                    onDeleteReminder = viewModel::deleteReminder,
+                                    onRequestNotificationPermission = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            openAppDetailsSettings(context)
+                                        }
+                                    },
+                                    onOpenAlarmSettings = { openExactAlarmSettings(context) }
+                                )
+                            }
+
+                            composable(ROUTE_VAULT) {
+                                VaultScreen(
+                                    selectedTab = selectedVaultTab,
+                                    onSelectTab = viewModel::selectVaultTab,
+                                    memories = memories,
+                                    conversationTurns = conversationTurns,
+                                    intentSummaries = recentIntentSummaries,
+                                    isCloudSynced = authState.isSignedIn,
+                                    learningState = learningState,
+                                    ideas = ideas,
+                                    notes = notes,
+                                    vocabulary = vocabulary,
+                                    searchQuery = vaultSearchPrefill,
+                                    duplicatePrompt = duplicateIdeaPrompt,
+                                    onSearchQueryChange = viewModel::updateVaultSearchPrefill,
+                                    onReflectNow = { viewModel.reflectAndLearnFromConversations(silent = false) },
+                                    onAddMemory = viewModel::addManualMemory,
+                                    onToggleMemoryPinned = viewModel::toggleMemoryPinned,
+                                    onDeleteMemory = viewModel::deleteMemory,
+                                    onClearHistory = viewModel::clearConversationHistory,
+                                    onClearIntentHistory = viewModel::clearIntentHistory,
+                                    onAddIdea = viewModel::addIdeaWithDuplicateCheck,
+                                    onUpdateIdeaStatus = viewModel::updateIdeaStatus,
+                                    onDeleteIdea = viewModel::deleteIdea,
+                                    onConfirmDuplicateDecision = viewModel::confirmIdeaDuplicateDecision,
+                                    onDismissDuplicatePrompt = viewModel::dismissDuplicateIdeaPrompt,
+                                    onAddNote = viewModel::addNoteManual,
+                                    onDeleteNote = viewModel::deleteNote,
+                                    onAddVocabulary = viewModel::addVocabulary,
+                                    onDeleteVocabulary = viewModel::deleteVocabulary
+                                )
+                            }
+
+                            composable(ROUTE_TOOLS) {
+                                ToolsScreen(
+                                    selectedTab = selectedToolsTab,
+                                    onSelectTab = viewModel::selectToolsTab,
+                                    webSearchState = webSearchState,
+                                    imageStudioState = imageStudioState,
+                                    shoppingItems = shoppingItems,
+                                    expenses = expenses,
+                                    focusState = focusState,
+                                    focusSessions = focusSessions,
+                                    hasContactsPermission = viewModel.capabilities.hasContactsPermission(),
+                                    onAskGoogleSearch = viewModel::askGoogleSearch,
+                                    onClearWebSearch = viewModel::clearWebSearch,
+                                    onSetImageMode = viewModel::setImageStudioMode,
+                                    onUpdateImagePrompt = viewModel::updateImageStudioPrompt,
+                                    onPickImageForEdit = {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    onClearSourceImage = { viewModel.setImageStudioSourceBitmap(null) },
+                                    onUseGeneratedAsEditSource = viewModel::useGeneratedImageAsEditSource,
+                                    onRunImageStudio = viewModel::runImageStudioAction,
+                                    onAddShopping = viewModel::addShoppingManual,
+                                    onToggleShoppingBought = viewModel::toggleShoppingBought,
+                                    onDeleteShopping = viewModel::deleteShoppingItem,
+                                    onAddExpense = viewModel::addExpenseManual,
+                                    onDeleteExpense = viewModel::deleteExpense,
+                                    onSelectFocusDuration = viewModel::selectFocusDuration,
+                                    onSelectPomodoroPhase = viewModel::selectPomodoroPhase,
+                                    onUpdateFocusLabel = viewModel::updateFocusLabel,
+                                    onStartFocus = { viewModel.startFocusTimer() },
+                                    onPauseFocus = viewModel::pauseFocusTimer,
+                                    onResetFocus = viewModel::resetFocusTimer,
+                                    onCompleteFocusEarly = viewModel::completeFocusEarly,
+                                    onRequestContactsPermission = {
+                                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                    },
+                                    onSearchContacts = { q -> viewModel.contactsAdapter.searchContacts(q) },
+                                    onDialCandidate = viewModel::dialCandidate
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        } // end key(sessionKey)
+
+        // Global Contact Disambiguation Dialog (triggered from voice command "Call Rahul")
+        val disambig = contactDisambiguation
+        if (disambig != null) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissContactDisambiguation,
+                title = { Text("Confirm Contact to Dial") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (disambig.permissionNeeded) {
+                            Text("Grant Contacts permission so MAX can look up \"${disambig.query}\" and let you confirm before opening the dialer.")
+                        } else if (disambig.candidates.isEmpty()) {
+                            Text("No contacts matched \"${disambig.query}\".")
+                        } else {
+                            Text("Select who you want to open in the Android dialer:")
+                            disambig.candidates.take(5).forEach { cand ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(cand.displayName, style = MaterialTheme.typography.titleSmall)
+                                            Text("${cand.phoneNumber} (${cand.label})", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Button(onClick = { viewModel.dialCandidate(cand) }) {
+                                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Dial")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (disambig.permissionNeeded) {
+                        Button(onClick = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }) {
+                            Text("Grant Access")
+                        }
+                    } else {
+                        TextButton(onClick = viewModel::dismissContactDisambiguation) { Text("Close") }
+                    }
+                },
+                dismissButton = {
+                    if (disambig.permissionNeeded) {
+                        TextButton(onClick = viewModel::dismissContactDisambiguation) { Text("Cancel") }
+                    }
+                }
+            )
+        }
+
+        // Global Pomodoro Focus Completion Alert Dialog (visible from any tab)
+        val focusAlert = focusState.completionAlert
+        if (focusAlert != null) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissFocusCompletionAlert,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                title = {
+                    Text(
+                        if (focusAlert.completedPhase == PomodoroPhase.FOCUS) {
+                            "Pomodoro Complete! (${focusAlert.completedPomodorosInCycle}/4)"
+                        } else {
+                            "${focusAlert.completedPhase.displayName} Complete!"
+                        }
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "\"${focusAlert.label}\" (${focusAlert.completedMinutes} min) has been logged to your Focus & Action History.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = if (focusAlert.completedPhase == PomodoroPhase.FOCUS) {
+                                "Recommended next step: Take a ${focusAlert.nextRecommendedPhase.defaultMinutes}-minute ${focusAlert.nextRecommendedPhase.displayName.lowercase()}."
+                            } else {
+                                "Ready to start your next 25-minute Pomodoro focus cycle?"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = viewModel::startNextPomodoroPhaseFromAlert,
+                        modifier = Modifier.testTag("pomodoro_alert_start_next_button")
+                    ) {
+                        Text("Start ${focusAlert.nextRecommendedPhase.shortLabel}")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = viewModel::dismissFocusCompletionAlert,
+                        modifier = Modifier.testTag("pomodoro_alert_dismiss_button")
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+            )
+        }
+    }
+}
+
+private fun openAppDetailsSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", context.packageName, null)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    } else {
+        openAppDetailsSettings(context)
+    }
+}
+
+private fun shareJsonExport(context: Context, json: String) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/json"
+        putExtra(Intent.EXTRA_SUBJECT, "MAX Personal Command Center Export")
+        putExtra(Intent.EXTRA_TEXT, json)
+    }
+    val chooser = Intent.createChooser(sendIntent, "Export MAX JSON Data").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(chooser) }
+}
+
+private suspend fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
+            }
+        } else {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            }
+        }
+    }.getOrNull()
+}

@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated MAX user profile and sync metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "email": { "type": "string", "description": "Optional verified email" },
+        "timezoneId": { "type": "string", "description": "IANA timezone identifier" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "displayName", "timezoneId", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "User-owned task synced from MAX local Room store.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "DONE", "ARCHIVED"] },
+        "priority": { "type": "string", "enum": ["LOW", "NORMAL", "HIGH", "URGENT"] },
+        "dueAtUtc": { "type": "integer" },
+        "category": { "type": "string" },
+        "topThree": { "type": "boolean" },
+        "followUpTarget": { "type": "string" },
+        "source": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "description", "status", "priority", "category", "topThree", "source", "deleted", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "One-time or recurring reminder synced from local Room store.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "triggerAtUtc": { "type": "integer" },
+        "timezoneId": { "type": "string" },
+        "state": { "type": "string", "enum": ["SCHEDULED", "FIRED", "DONE", "SNOOZED", "SKIPPED", "MISSED", "CANCELLED"] },
+        "recurrenceFreq": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM_MINUTES"] },
+        "recurrenceInterval": { "type": "integer" },
+        "priority": { "type": "string", "enum": ["NORMAL", "URGENT"] },
+        "linkedTaskId": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "triggerAtUtc", "timezoneId", "state", "recurrenceFreq", "recurrenceInterval", "priority", "deleted", "createdAt", "updatedAt"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Personal vault note synced from MAX local store.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "tags": { "type": "array" },
+        "source": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "tags", "source", "deleted", "createdAt", "updatedAt"]
+    },
+    "Idea": {
+      "title": "Idea",
+      "description": "Self-evolution feature or product idea backlog item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "module": { "type": "string" },
+        "category": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "NORMAL", "HIGH"] },
+        "status": { "type": "string", "enum": ["NEW", "TRIAGING", "APPROVED", "PLANNED", "REJECTED", "DONE"] },
+        "source": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "description", "module", "category", "priority", "status", "source", "deleted", "createdAt", "updatedAt"]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "Shopping checklist item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "listName": { "type": "string" },
+        "name": { "type": "string" },
+        "quantity": { "type": "string" },
+        "category": { "type": "string" },
+        "bought": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "listName", "name", "quantity", "category", "bought", "deleted", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Personal expense stored in integer minor units (paise).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "amountMinorUnits": { "type": "integer" },
+        "currency": { "type": "string" },
+        "category": { "type": "string" },
+        "merchant": { "type": "string" },
+        "note": { "type": "string" },
+        "occurredAtUtc": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "amountMinorUnits", "currency", "category", "merchant", "note", "occurredAtUtc", "deleted", "createdAt", "updatedAt"]
+    },
+    "ConversationTurn": {
+      "title": "ConversationTurn",
+      "description": "Saved voice or text conversation turn used to personalize MAX over time.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "speaker": { "type": "string", "enum": ["USER", "ASSISTANT", "SYSTEM"] },
+        "text": { "type": "string" },
+        "source": { "type": "string", "enum": ["live", "text", "search"] },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sessionId", "speaker", "text", "source", "deleted", "createdAt", "updatedAt"]
+    },
+    "UserMemory": {
+      "title": "UserMemory",
+      "description": "Self-learned personal insight, preference, habit, or goal extracted from past conversations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["PREFERENCE", "HABIT", "GOAL", "STYLE", "CONTEXT"] },
+        "fact": { "type": "string" },
+        "evidenceSummary": { "type": "string" },
+        "confidence": { "type": "number" },
+        "reinforcementCount": { "type": "integer" },
+        "pinned": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "fact", "evidenceSummary", "confidence", "reinforcementCount", "pinned", "deleted", "createdAt", "updatedAt"]
+    },
+    "IntentSummary": {
+      "title": "IntentSummary",
+      "description": "Recent structured intent summary persisted to provide follow-up command context to Gemini AI.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "toolName": { "type": "string" },
+        "intentLabel": { "type": "string" },
+        "userUtterance": { "type": "string" },
+        "summary": { "type": "string" },
+        "targetEntityId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PROPOSED", "EXECUTED", "CLARIFICATION", "UNDONE", "LIVE_TOOL", "SEARCH", "CONVERSATION"] },
+        "source": { "type": "string", "enum": ["text", "voice", "live", "search"] },
+        "keyEntitiesSummary": { "type": "string" },
+        "timestampUtc": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "toolName", "intentLabel", "userUtterance", "summary", "status", "source", "keyEntitiesSummary", "timestampUtc", "deleted", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and sync settings"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "User-owned MAX tasks"
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/Reminder" },
+      "description": "User-owned MAX reminders"
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "User-owned MAX notes"
+    },
+    "/users/{userId}/ideas/{ideaId}": {
+      "schema": { "$ref": "#/entities/Idea" },
+      "description": "User-owned MAX ideas backlog"
+    },
+    "/users/{userId}/shopping/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "User-owned shopping list items"
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "User-owned expense records"
+    },
+    "/users/{userId}/conversations/{turnId}": {
+      "schema": { "$ref": "#/entities/ConversationTurn" },
+      "description": "User-owned conversation history turns for personalized learning"
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/UserMemory" },
+      "description": "Self-learned user profile insights and preferences"
+    },
+    "/users/{userId}/intent_history/{summaryId}": {
+      "schema": { "$ref": "#/entities/IntentSummary" },
+      "description": "Recent structured intent summaries supplying follow-up context to Gemini AI"
+    }
+  }
+}

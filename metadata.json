@@ -1,0 +1,6 @@
+{
+  "name": "MAX",
+  "description": "Personal AI Command Center — voice-first multi-intent capture, tasks, actionable reminders, ideas, notes, shopping, INR expenses, focus timer, and safe dialer handoff.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

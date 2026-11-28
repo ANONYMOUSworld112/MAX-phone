@@ -1,0 +1,556 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import com.example.data.local.ReminderEntity
+import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskEntity
+import com.example.data.local.parsedTags
+import com.example.data.repository.formatShortTime
+import com.example.data.repository.formatTimeOnly
+import com.example.data.repository.isSameLocalDay
+import com.example.ui.ActivityMonitorState
+import com.example.ui.components.CategoryBadgePill
+import com.example.ui.components.CategoryFilterRow
+import com.example.ui.components.TaskTagsStrip
+import com.example.ui.components.TimelineTaskRow
+import com.example.ui.components.resolveCategoryColor
+import com.example.ui.components.timelineTimestampUtc
+
+@Composable
+fun TodayScreen(
+    tasks: List<TaskEntity>,
+    categories: List<TaskCategoryEntity> = emptyList(),
+    selectedCategory: String? = null,
+    reminders: List<ReminderEntity>,
+    activityMonitor: ActivityMonitorState = ActivityMonitorState(),
+    onSelectCategory: (String?) -> Unit = {},
+    onToggleTaskDone: (String) -> Unit,
+    onMarkReminderDone: (String) -> Unit,
+    onSnoozeReminder: (String) -> Unit,
+    onSkipReminder: (String) -> Unit,
+    onNavigateToCommand: () -> Unit,
+    onNavigateToTasks: () -> Unit,
+    onNavigateToHistory: () -> Unit = onNavigateToTasks
+) {
+    val now = System.currentTimeMillis()
+    val categoryCounts = remember(tasks) {
+        tasks.groupingBy { it.category }.eachCount()
+    }
+    val scopedTasks = remember(tasks, selectedCategory) {
+        if (selectedCategory == null) tasks
+        else tasks.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+    }
+
+    val openTasks = scopedTasks.filter { it.status != "DONE" && it.status != "ARCHIVED" }
+    val doneTasks = scopedTasks.filter { it.status == "DONE" }
+    val doneTodayTasks = remember(doneTasks) {
+        doneTasks
+            .filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
+            .sortedByDescending { it.timelineTimestampUtc() }
+    }
+    val topThree = openTasks.filter { it.topThree }.take(3)
+    val followUps = openTasks.filter { !it.followUpTarget.isNullOrBlank() }
+    val activeReminders = reminders.filter { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+    val totalCommitments = (scopedTasks.size + reminders.size).coerceAtLeast(0)
+    val completedCommitments = doneTasks.size + reminders.count { it.state == "DONE" }
+    val completionRatio = if (totalCommitments > 0) {
+        completedCommitments.toFloat() / totalCommitments.toFloat()
+    } else 0f
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Daily Summary Header & Weekly Review
+            item(key = "daily_brief_card") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (selectedCategory != null) {
+                                        "Today • $selectedCategory"
+                                    } else {
+                                        "Today's Overview"
+                                    },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${doneTodayTasks.size} done today • ${openTasks.size} open • ${activeReminders.size} reminders",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.Insights,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { completionRatio },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$completedCommitments of $totalCommitments commitments done",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                            TextButton(
+                                onClick = onNavigateToHistory,
+                                modifier = Modifier.testTag("today_overview_history_btn")
+                            ) {
+                                Text("Date & Time Log")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Category Filter Bar for Today
+            item(key = "today_category_filter_row") {
+                CategoryFilterRow(
+                    categories = categories,
+                    selectedCategory = selectedCategory,
+                    taskCountsByCategory = categoryCounts,
+                    totalCount = tasks.size,
+                    onSelectCategory = onSelectCategory,
+                    tagPrefix = "today_cat"
+                )
+            }
+
+            // Live Activity Monitor Strip
+            item(key = "today_activity_monitor_strip") {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("today_monitor_strip")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (activityMonitor.isEnabled) {
+                                    "Activity Monitor Active • ${activityMonitor.activeItems.size} tracked"
+                                } else {
+                                    "Activity Monitor Paused"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = activityMonitor.latestAnnouncement
+                                    ?: "${activityMonitor.recentlyCompleted.size} auto-flagged COMPLETED this session",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                        TextButton(onClick = onNavigateToCommand) {
+                            Text("Monitor")
+                        }
+                    }
+                }
+            }
+
+            // Daily Top Three
+            item(key = "top_three_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Daily Top Three", style = MaterialTheme.typography.titleMedium)
+                    }
+                    TextButton(onClick = onNavigateToTasks, modifier = Modifier.testTag("today_manage_tasks_btn")) {
+                        Text("Manage")
+                    }
+                }
+            }
+
+            if (topThree.isEmpty()) {
+                item(key = "top_three_empty") {
+                    OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (selectedCategory != null) {
+                                        "No Top Three in $selectedCategory"
+                                    } else {
+                                        "No Top Three pinned yet"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    "Star up to 3 high-leverage tasks in Tasks to focus your day.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = onNavigateToCommand) {
+                                Text("Capture")
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(topThree, key = { "top3_${it.id}" }) { task ->
+                    TodayTaskRow(
+                        task = task,
+                        categoryColor = resolveCategoryColor(task.category, categories),
+                        onToggleDone = { onToggleTaskDone(task.id) }
+                    )
+                }
+            }
+
+            // Upcoming & Missed Reminders
+            item(key = "reminders_header") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Upcoming Reminders", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+
+            if (activeReminders.isEmpty()) {
+                item(key = "reminders_empty") {
+                    OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "All caught up! Say \"Remind me tomorrow at 7 PM...\" in Live to schedule one.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(activeReminders.take(6), key = { "rem_${it.id}" }) { rem ->
+                    TodayReminderCard(
+                        reminder = rem,
+                        onDone = { onMarkReminderDone(rem.id) },
+                        onSnooze = { onSnoozeReminder(rem.id) },
+                        onSkip = { onSkipReminder(rem.id) }
+                    )
+                }
+            }
+
+            // Follow-Up Tracker
+            if (followUps.isNotEmpty()) {
+                item(key = "followups_header") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Open Follow-Ups & Promises", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                items(followUps, key = { "fu_${it.id}" }) { task ->
+                    TodayTaskRow(
+                        task = task,
+                        categoryColor = resolveCategoryColor(task.category, categories),
+                        onToggleDone = { onToggleTaskDone(task.id) }
+                    )
+                }
+            }
+
+            // Other Open Tasks (excluding topThree & followUps so zero duplicates appear)
+            val otherOpen = openTasks.filterNot { t -> topThree.any { it.id == t.id } || followUps.any { it.id == t.id } }
+            if (otherOpen.isNotEmpty()) {
+                item(key = "other_open_header") {
+                    Text(
+                        text = if (selectedCategory != null) {
+                            "$selectedCategory Tasks (${otherOpen.size})"
+                        } else {
+                            "Other Open Tasks (${otherOpen.size})"
+                        },
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                items(otherOpen.take(8), key = { "open_${it.id}" }) { task ->
+                    TodayTaskRow(
+                        task = task,
+                        categoryColor = resolveCategoryColor(task.category, categories),
+                        onToggleDone = { onToggleTaskDone(task.id) }
+                    )
+                }
+            }
+
+            // Done So Far Today — Time-Wise Timeline
+            item(key = "done_today_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = Color(0xFF10B981)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Done So Far Today (${doneTodayTasks.size})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                    TextButton(
+                        onClick = onNavigateToHistory,
+                        modifier = Modifier.testTag("today_full_history_btn")
+                    ) {
+                        Text("Full History")
+                    }
+                }
+            }
+
+            if (doneTodayTasks.isEmpty()) {
+                item(key = "done_today_empty") {
+                    OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = if (selectedCategory != null) {
+                                "No $selectedCategory tasks completed today yet. Check one off to log it with an exact timestamp."
+                            } else {
+                                "No tasks completed today yet. Completed tasks appear here time-wise as you finish them."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(doneTodayTasks.take(10), key = { _, t -> "done_today_${t.id}" }) { idx, task ->
+                    TimelineTaskRow(
+                        task = task,
+                        categoryColor = resolveCategoryColor(task.category, categories),
+                        isLastInGroup = idx == doneTodayTasks.take(10).lastIndex,
+                        onToggleDone = { onToggleTaskDone(task.id) }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun TodayTaskRow(
+    task: TaskEntity,
+    categoryColor: Color,
+    onToggleDone: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onToggleDone,
+                modifier = Modifier.testTag("today_toggle_task_${task.id}")
+            ) {
+                Icon(
+                    imageVector = if (task.status == "DONE") Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (task.status == "DONE") "Mark open" else "Mark completed",
+                    tint = if (task.status == "DONE") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = if (task.status == "DONE") TextDecoration.LineThrough else TextDecoration.None
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CategoryBadgePill(category = task.category, color = categoryColor)
+                    val meta = buildList {
+                        add(task.priority)
+                        task.followUpTarget?.let { add("Follow-up: $it") }
+                        if (task.status == "DONE") {
+                            add("Done ${formatTimeOnly(task.completedAtUtc ?: task.updatedAtUtc)}")
+                        } else {
+                            task.dueAtUtc?.let { add("Due ${formatShortTime(it)}") }
+                                ?: add("Added ${formatTimeOnly(task.createdAtUtc)}")
+                        }
+                    }.joinToString(" • ")
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val tags = task.parsedTags()
+                if (tags.isNotEmpty()) {
+                    TaskTagsStrip(tags = tags)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayReminderCard(
+    reminder: ReminderEntity,
+    onDone: () -> Unit,
+    onSnooze: () -> Unit,
+    onSkip: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (reminder.state == "MISSED") {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }
+        ),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.Alarm,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(reminder.title, style = MaterialTheme.typography.titleSmall)
+                    val recText = if (reminder.recurrenceFreq != "NONE") " • Repeats ${reminder.recurrenceFreq.lowercase()}" else ""
+                    Text(
+                        text = "${formatShortTime(reminder.triggerAtUtc)} • ${reminder.state}$recText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = onDone,
+                    label = { Text("Done") },
+                    leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("today_rem_done_${reminder.id}")
+                )
+                AssistChip(
+                    onClick = onSnooze,
+                    label = { Text("Snooze 15m") },
+                    leadingIcon = { Icon(Icons.Rounded.Snooze, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("today_rem_snooze_${reminder.id}")
+                )
+                TextButton(onClick = onSkip) {
+                    Text("Skip")
+                }
+            }
+        }
+    }
+}
