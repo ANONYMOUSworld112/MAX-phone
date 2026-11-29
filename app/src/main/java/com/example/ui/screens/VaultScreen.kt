@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,11 +18,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -62,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.rounded.AutoMode
 import com.example.data.history.IntentSummary
 import com.example.data.local.ConversationTurnEntity
 import com.example.data.local.IdeaEntity
@@ -109,43 +108,33 @@ fun VaultScreen(
     onDeleteVocabulary: (String) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
-    val tabsRowState = rememberLazyListState()
-    val ideasListState = rememberLazyListState()
-    val notesListState = rememberLazyListState()
-    val vocabListState = rememberLazyListState()
 
-    val q = remember(searchQuery) { searchQuery.trim().lowercase() }
+    val q = remember(searchQuery) { searchQuery.trim() }
     val filteredMemories = remember(memories, q) {
-        if (q.isBlank()) memories else memories.filter {
-            it.fact.lowercase().contains(q) || it.category.lowercase().contains(q) || it.evidenceSummary.lowercase().contains(q)
-        }
-    }
-    val filteredTurns = remember(conversationTurns, q) {
-        if (q.isBlank()) conversationTurns else conversationTurns.filter {
-            it.text.lowercase().contains(q) || it.speaker.lowercase().contains(q)
-        }
-    }
-    val filteredIntents = remember(intentSummaries, q) {
-        if (q.isBlank()) intentSummaries else intentSummaries.filter {
-            it.summary.lowercase().contains(q) ||
-                it.intentLabel.lowercase().contains(q) ||
-                it.userUtterance.lowercase().contains(q) ||
-                it.toolName.lowercase().contains(q)
+        if (q.isEmpty()) memories else memories.filter {
+            it.fact.contains(q, ignoreCase = true) ||
+                it.category.contains(q, ignoreCase = true) ||
+                it.evidenceSummary.contains(q, ignoreCase = true)
         }
     }
     val filteredIdeas = remember(ideas, q) {
-        if (q.isBlank()) ideas else ideas.filter {
-            it.title.lowercase().contains(q) || it.description.lowercase().contains(q) || it.module.lowercase().contains(q)
+        if (q.isEmpty()) ideas else ideas.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.description.contains(q, ignoreCase = true) ||
+                it.module.contains(q, ignoreCase = true)
         }
     }
     val filteredNotes = remember(notes, q) {
-        if (q.isBlank()) notes else notes.filter {
-            it.title.lowercase().contains(q) || it.body.lowercase().contains(q) || it.tagsCsv.lowercase().contains(q)
+        if (q.isEmpty()) notes else notes.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.body.contains(q, ignoreCase = true) ||
+                it.tagsCsv.contains(q, ignoreCase = true)
         }
     }
     val filteredVocab = remember(vocabulary, q) {
-        if (q.isBlank()) vocabulary else vocabulary.filter {
-            it.alias.lowercase().contains(q) || it.canonicalValue.lowercase().contains(q)
+        if (q.isEmpty()) vocabulary else vocabulary.filter {
+            it.alias.contains(q, ignoreCase = true) ||
+                it.canonicalValue.contains(q, ignoreCase = true)
         }
     }
 
@@ -158,70 +147,35 @@ fun VaultScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("vault_search_input"),
-                placeholder = { Text("Search AI memories, history, ideas, notes, or vocab...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp)
+            VaultSearchBar(
+                searchQuery = searchQuery,
+                onSearchQueryChange = onSearchQueryChange
             )
 
-            LazyRow(
-                state = tabsRowState,
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "vault_tab_memory", contentType = "vault_tab_chip") {
-                    FilterChip(
-                        selected = selectedTab == 0,
-                        onClick = { onSelectTab(0) },
-                        label = { Text("AI Memory (${filteredMemories.size})") },
-                        leadingIcon = { Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("vault_tab_memory")
-                    )
-                }
-                item(key = "vault_tab_ideas", contentType = "vault_tab_chip") {
-                    FilterChip(
-                        selected = selectedTab == 1,
-                        onClick = { onSelectTab(1) },
-                        label = { Text("Ideas (${filteredIdeas.size})") },
-                        leadingIcon = { Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("vault_tab_ideas")
-                    )
-                }
-                item(key = "vault_tab_notes", contentType = "vault_tab_chip") {
-                    FilterChip(
-                        selected = selectedTab == 2,
-                        onClick = { onSelectTab(2) },
-                        label = { Text("Notes (${filteredNotes.size})") },
-                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("vault_tab_notes")
-                    )
-                }
-                item(key = "vault_tab_vocab", contentType = "vault_tab_chip") {
-                    FilterChip(
-                        selected = selectedTab == 3,
-                        onClick = { onSelectTab(3) },
-                        label = { Text("Vocab (${filteredVocab.size})") },
-                        leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        modifier = Modifier.testTag("vault_tab_vocab")
-                    )
-                }
-            }
+            VaultTabsRow(
+                selectedTab = selectedTab,
+                memoryCount = filteredMemories.size,
+                ideaCount = filteredIdeas.size,
+                noteCount = filteredNotes.size,
+                vocabCount = filteredVocab.size,
+                onSelectTab = onSelectTab
+            )
 
             when (selectedTab) {
                 0 -> {
+                    val filteredTurns = remember(conversationTurns, q) {
+                        if (q.isEmpty()) conversationTurns else conversationTurns.filter {
+                            it.text.contains(q, ignoreCase = true) || it.speaker.contains(q, ignoreCase = true)
+                        }
+                    }
+                    val filteredIntents = remember(intentSummaries, q) {
+                        if (q.isEmpty()) intentSummaries else intentSummaries.filter {
+                            it.summary.contains(q, ignoreCase = true) ||
+                                it.intentLabel.contains(q, ignoreCase = true) ||
+                                it.userUtterance.contains(q, ignoreCase = true) ||
+                                it.toolName.contains(q, ignoreCase = true)
+                        }
+                    }
                     AdaptiveMemorySubTab(
                         memories = filteredMemories,
                         turns = filteredTurns,
@@ -238,177 +192,27 @@ fun VaultScreen(
                 }
 
                 1 -> {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.VerifiedUser,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Human-approval gate active: Ideas are never auto-shipped or silently deleted.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                    }
-
-                    LazyColumn(
-                        state = ideasListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 84.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (filteredIdeas.isEmpty()) {
-                            item(key = "ideas_empty_state", contentType = "empty_state") {
-                                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "No ideas logged yet. Capture feature sparks, product improvements, or study projects here.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(18.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            items(
-                                items = filteredIdeas,
-                                key = { it.id },
-                                contentType = { "idea_card" }
-                            ) { idea ->
-                                IdeaCard(
-                                    idea = idea,
-                                    onStatusChange = { onUpdateIdeaStatus(idea.id, it) },
-                                    onDelete = { onDeleteIdea(idea.id) }
-                                )
-                            }
-                        }
-                    }
+                    VaultIdeasSubTab(
+                        filteredIdeas = filteredIdeas,
+                        onUpdateIdeaStatus = onUpdateIdeaStatus,
+                        onDeleteIdea = onDeleteIdea
+                    )
                 }
 
                 2 -> {
-                    LazyColumn(
-                        state = notesListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 84.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (filteredNotes.isEmpty()) {
-                            item(key = "notes_empty_state", contentType = "empty_state") {
-                                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "Your local memory vault is empty. Tap + to save a tagged note.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(18.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            items(
-                                items = filteredNotes,
-                                key = { it.id },
-                                contentType = { "note_card" }
-                            ) { note ->
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                                    shape = RoundedCornerShape(16.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = note.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            IconButton(onClick = { onDeleteNote(note.id) }) {
-                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete note")
-                                            }
-                                        }
-                                        if (note.body.isNotBlank()) {
-                                            Text(
-                                                text = note.body,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Text(
-                                            text = buildString {
-                                                if (note.tagsCsv.isNotBlank()) append("Tags: ${note.tagsCsv} • ")
-                                                append(formatShortTime(note.updatedAtUtc))
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    VaultNotesSubTab(
+                        filteredNotes = filteredNotes,
+                        onDeleteNote = onDeleteNote,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 else -> {
-                    LazyColumn(
-                        state = vocabListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 84.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (filteredVocab.isEmpty()) {
-                            item(key = "vocab_empty_state", contentType = "empty_state") {
-                                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "Teach MAX personal shorthand (e.g., \"DBMS\" → \"Database Management Systems\" or \"Amma\" → \"Mom\") to boost command accuracy.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(18.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            items(
-                                items = filteredVocab,
-                                key = { it.id },
-                                contentType = { "vocab_row" }
-                            ) { entry ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${entry.alias} → ${entry.canonicalValue}", style = MaterialTheme.typography.titleSmall)
-                                            Text(entry.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        IconButton(onClick = { onDeleteVocabulary(entry.id) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete vocabulary entry")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    VaultVocabSubTab(
+                        filteredVocab = filteredVocab,
+                        onDeleteVocabulary = onDeleteVocabulary,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -425,76 +229,404 @@ fun VaultScreen(
     }
 
     if (showAddDialog) {
-        when (selectedTab) {
-            0 -> AddMemoryDialog(
-                onDismiss = { showAddDialog = false },
-                onSave = { category, fact ->
-                    onAddMemory(category, fact)
-                    showAddDialog = false
+        VaultAddDialogHost(
+            selectedTab = selectedTab,
+            onDismiss = { showAddDialog = false },
+            onAddMemory = onAddMemory,
+            onAddIdea = onAddIdea,
+            onAddNote = onAddNote,
+            onAddVocabulary = onAddVocabulary
+        )
+    }
+
+    if (duplicatePrompt != null) {
+        VaultDuplicateIdeaDialog(
+            duplicatePrompt = duplicatePrompt,
+            onConfirmDuplicateDecision = onConfirmDuplicateDecision,
+            onDismissDuplicatePrompt = onDismissDuplicatePrompt
+        )
+    }
+}
+
+@Composable
+private fun VaultSearchBar(
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = onSearchQueryChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("vault_search_input"),
+        placeholder = { Text("Search AI memories, history, ideas, notes, or vocab...") },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = {
+            if (searchQuery.isNotBlank()) {
+                IconButton(onClick = { onSearchQueryChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                 }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp)
+    )
+}
+
+@Composable
+private fun VaultTabsRow(
+    selectedTab: Int,
+    memoryCount: Int,
+    ideaCount: Int,
+    noteCount: Int,
+    vocabCount: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val tabsRowState = rememberLazyListState()
+    LazyRow(
+        state = tabsRowState,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "vault_tab_memory", contentType = "vault_tab_chip") {
+            FilterChip(
+                selected = selectedTab == 0,
+                onClick = { onSelectTab(0) },
+                label = { Text("AI Memory ($memoryCount)") },
+                leadingIcon = { Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("vault_tab_memory")
             )
-            1 -> AddIdeaDialog(
-                onDismiss = { showAddDialog = false },
-                onSave = { title, desc, module, cat, prio ->
-                    onAddIdea(title, desc, module, cat, prio)
-                    showAddDialog = false
-                }
+        }
+        item(key = "vault_tab_ideas", contentType = "vault_tab_chip") {
+            FilterChip(
+                selected = selectedTab == 1,
+                onClick = { onSelectTab(1) },
+                label = { Text("Ideas ($ideaCount)") },
+                leadingIcon = { Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("vault_tab_ideas")
             )
-            2 -> AddNoteDialog(
-                onDismiss = { showAddDialog = false },
-                onSave = { title, body, tags ->
-                    onAddNote(title, body, tags)
-                    showAddDialog = false
-                }
+        }
+        item(key = "vault_tab_notes", contentType = "vault_tab_chip") {
+            FilterChip(
+                selected = selectedTab == 2,
+                onClick = { onSelectTab(2) },
+                label = { Text("Notes ($noteCount)") },
+                leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("vault_tab_notes")
             )
-            else -> AddVocabDialog(
-                onDismiss = { showAddDialog = false },
-                onSave = { alias, canonical, cat ->
-                    onAddVocabulary(alias, canonical, cat)
-                    showAddDialog = false
-                }
+        }
+        item(key = "vault_tab_vocab", contentType = "vault_tab_chip") {
+            FilterChip(
+                selected = selectedTab == 3,
+                onClick = { onSelectTab(3) },
+                label = { Text("Vocab ($vocabCount)") },
+                leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("vault_tab_vocab")
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.VaultIdeasSubTab(
+    filteredIdeas: List<IdeaEntity>,
+    onUpdateIdeaStatus: (String, String) -> Unit,
+    onDeleteIdea: (String) -> Unit
+) {
+    val ideasListState = rememberLazyListState()
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Rounded.VerifiedUser,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Human-approval gate active: Ideas are never auto-shipped or silently deleted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
             )
         }
     }
 
-    if (duplicatePrompt != null) {
-        AlertDialog(
-            onDismissRequest = onDismissDuplicatePrompt,
-            title = { Text("Similar Idea Detected") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your new idea \"${duplicatePrompt.proposedTitle}\" looks similar to an existing idea:")
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(duplicatePrompt.existingIdea.title, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Status: ${duplicatePrompt.existingIdea.status}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Text("MAX never silently discards ideas. How would you like to save it?", style = MaterialTheme.typography.bodySmall)
+    LazyColumn(
+        state = ideasListState,
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (filteredIdeas.isEmpty()) {
+            item(key = "ideas_empty_state", contentType = "empty_state") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "No ideas logged yet. Capture feature sparks, product improvements, or study projects here.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
                 }
-            },
-            confirmButton = {
-                Button(onClick = { onConfirmDuplicateDecision(true) }) {
-                    Text("Save & Link")
+            }
+        } else {
+            items(
+                items = filteredIdeas,
+                key = { it.id },
+                contentType = { "idea_card" }
+            ) { idea ->
+                IdeaCard(
+                    idea = idea,
+                    onStatusChange = { onUpdateIdeaStatus(idea.id, it) },
+                    onDelete = { onDeleteIdea(idea.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultNotesSubTab(
+    filteredNotes: List<NoteEntity>,
+    onDeleteNote: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val notesListState = rememberLazyListState()
+    LazyColumn(
+        state = notesListState,
+        modifier = modifier,
+        contentPadding = PaddingValues(bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (filteredNotes.isEmpty()) {
+            item(key = "notes_empty_state", contentType = "empty_state") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Your local memory vault is empty. Tap + to save a tagged note.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
                 }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onConfirmDuplicateDecision(false) }) {
-                        Text("Save Separately")
-                    }
-                    TextButton(onClick = onDismissDuplicatePrompt) { Text("Cancel") }
+            }
+        } else {
+            items(
+                items = filteredNotes,
+                key = { it.id },
+                contentType = { "note_card" }
+            ) { note ->
+                VaultNoteCard(
+                    note = note,
+                    onDelete = { onDeleteNote(note.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultNoteCard(
+    note: NoteEntity,
+    onDelete: () -> Unit
+) {
+    val footerText = remember(note.tagsCsv, note.updatedAtUtc) {
+        buildString {
+            if (note.tagsCsv.isNotBlank()) append("Tags: ${note.tagsCsv} • ")
+            append(formatShortTime(note.updatedAtUtc))
+        }
+    }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = note.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete note")
                 }
+            }
+            if (note.body.isNotBlank()) {
+                Text(
+                    text = note.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = footerText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun VaultVocabSubTab(
+    filteredVocab: List<VocabularyEntity>,
+    onDeleteVocabulary: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val vocabListState = rememberLazyListState()
+    LazyColumn(
+        state = vocabListState,
+        modifier = modifier,
+        contentPadding = PaddingValues(bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (filteredVocab.isEmpty()) {
+            item(key = "vocab_empty_state", contentType = "empty_state") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Teach MAX personal shorthand (e.g., \"DBMS\" → \"Database Management Systems\" or \"Amma\" → \"Mom\") to boost command accuracy.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            items(
+                items = filteredVocab,
+                key = { it.id },
+                contentType = { "vocab_row" }
+            ) { entry ->
+                VaultVocabRow(
+                    entry = entry,
+                    onDelete = { onDeleteVocabulary(entry.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultVocabRow(
+    entry: VocabularyEntity,
+    onDelete: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("${entry.alias} → ${entry.canonicalValue}", style = MaterialTheme.typography.titleSmall)
+                Text(entry.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete vocabulary entry")
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultAddDialogHost(
+    selectedTab: Int,
+    onDismiss: () -> Unit,
+    onAddMemory: (category: String, fact: String) -> Unit,
+    onAddIdea: (title: String, desc: String, module: String, category: String, priority: String) -> Unit,
+    onAddNote: (title: String, body: String, tagsCsv: String) -> Unit,
+    onAddVocabulary: (alias: String, canonical: String, category: String) -> Unit
+) {
+    when (selectedTab) {
+        0 -> AddMemoryDialog(
+            onDismiss = onDismiss,
+            onSave = { category, fact ->
+                onAddMemory(category, fact)
+                onDismiss()
+            }
+        )
+        1 -> AddIdeaDialog(
+            onDismiss = onDismiss,
+            onSave = { title, desc, module, cat, prio ->
+                onAddIdea(title, desc, module, cat, prio)
+                onDismiss()
+            }
+        )
+        2 -> AddNoteDialog(
+            onDismiss = onDismiss,
+            onSave = { title, body, tags ->
+                onAddNote(title, body, tags)
+                onDismiss()
+            }
+        )
+        else -> AddVocabDialog(
+            onDismiss = onDismiss,
+            onSave = { alias, canonical, cat ->
+                onAddVocabulary(alias, canonical, cat)
+                onDismiss()
             }
         )
     }
+}
+
+@Composable
+private fun VaultDuplicateIdeaDialog(
+    duplicatePrompt: DuplicateIdeaPrompt,
+    onConfirmDuplicateDecision: (linkToExisting: Boolean) -> Unit,
+    onDismissDuplicatePrompt: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismissDuplicatePrompt,
+        title = { Text("Similar Idea Detected") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your new idea \"${duplicatePrompt.proposedTitle}\" looks similar to an existing idea:")
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(duplicatePrompt.existingIdea.title, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Status: ${duplicatePrompt.existingIdea.status}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text("MAX never silently discards ideas. How would you like to save it?", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirmDuplicateDecision(true) }) {
+                Text("Save & Link")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { onConfirmDuplicateDecision(false) }) {
+                    Text("Save Separately")
+                }
+                TextButton(onClick = onDismissDuplicatePrompt) { Text("Cancel") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -549,73 +681,13 @@ private fun AdaptiveMemorySubTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "adaptive_brain_banner", contentType = "brain_banner") {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.Psychology,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Self-Improving Personal Memory",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "${memories.size} insights • ${intentSummaries.size} intent contexts • ${turns.size} turns",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = learningState.lastSummary
-                            ?: "MAX automatically learns your preferences, routines, goals, and recent intent summaries—feeding them into Gemini Live, follow-up commands, and web search. Pin or clear anytime.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onReflectNow,
-                            enabled = !learningState.isLearning && (turns.isNotEmpty() || intentSummaries.isNotEmpty()),
-                            modifier = Modifier.testTag("memory_reflect_now_button")
-                        ) {
-                            if (learningState.isLearning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Learning...")
-                            } else {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Reflect & Improve Now")
-                            }
-                        }
-                    }
-                }
-            }
+            AdaptiveBrainBannerCard(
+                memoryCount = memories.size,
+                intentCount = intentSummaries.size,
+                turnCount = turns.size,
+                learningState = learningState,
+                onReflectNow = onReflectNow
+            )
         }
 
         item(key = "learned_insights_header", contentType = "section_header") {
@@ -643,113 +715,20 @@ private fun AdaptiveMemorySubTab(
                 key = { it.id },
                 contentType = { "memory_insight_card" }
             ) { mem ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(16.dp),
-                    border = if (mem.pinned) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(999.dp)
-                            ) {
-                                Text(
-                                    text = mem.category,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Seen ${mem.reinforcementCount}x • ${(mem.confidence * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { onTogglePin(mem.id) },
-                                modifier = Modifier.testTag("pin_memory_${mem.id}")
-                            ) {
-                                Icon(
-                                    Icons.Rounded.PushPin,
-                                    contentDescription = if (mem.pinned) "Unpin memory" else "Pin memory",
-                                    tint = if (mem.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
-                                onClick = { onDeleteMemory(mem.id) },
-                                modifier = Modifier.testTag("forget_memory_${mem.id}")
-                            ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Forget insight")
-                            }
-                        }
-
-                        Text(
-                            text = mem.fact,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        if (mem.evidenceSummary.isNotBlank()) {
-                            Text(
-                                text = "${mem.evidenceSummary} • ${formatShortTime(mem.updatedAtUtc)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                MemoryInsightCard(
+                    mem = mem,
+                    onTogglePin = { onTogglePin(mem.id) },
+                    onDeleteMemory = { onDeleteMemory(mem.id) }
+                )
             }
         }
 
         item(key = "intent_history_header", contentType = "section_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        Icons.Rounded.AutoMode,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Column {
-                        Text(
-                            text = "Recent Intent Context (${intentSummaries.size})",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = if (isCloudSynced) {
-                                "Persisted in DataStore + Firestore for Gemini follow-ups"
-                            } else {
-                                "Persisted in local DataStore for Gemini follow-ups"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (intentSummaries.isNotEmpty()) {
-                    TextButton(
-                        onClick = onClearIntentHistory,
-                        modifier = Modifier.testTag("memory_clear_intent_history_button")
-                    ) {
-                        Text("Clear")
-                    }
-                }
-            }
+            IntentHistoryHeaderRow(
+                intentCount = intentSummaries.size,
+                isCloudSynced = isCloudSynced,
+                onClearIntentHistory = onClearIntentHistory
+            )
         }
 
         if (displayedIntents.isEmpty()) {
@@ -769,90 +748,15 @@ private fun AdaptiveMemorySubTab(
                 key = { "intent_${it.id}" },
                 contentType = { "intent_summary_row" }
             ) { intent ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(999.dp)
-                                ) {
-                                    Text(
-                                        text = intent.intentLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "${intent.status.lowercase().replaceFirstChar { it.uppercase() }} • ${intent.source.uppercase()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = formatShortTime(intent.timestampUtc),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = intent.summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (intent.userUtterance.isNotBlank()) {
-                            Text(
-                                text = "\"${intent.userUtterance.take(120)}\"",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                IntentSummaryRow(intent = intent)
             }
         }
 
         item(key = "conversation_history_header", contentType = "section_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Saved Conversation History (${turns.size})",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                }
-                if (turns.isNotEmpty()) {
-                    TextButton(
-                        onClick = onClearHistory,
-                        modifier = Modifier.testTag("clear_conversation_history_button")
-                    ) {
-                        Text("Clear")
-                    }
-                }
-            }
+            ConversationHistoryHeaderRow(
+                turnCount = turns.size,
+                onClearHistory = onClearHistory
+            )
         }
 
         if (displayedTurns.isEmpty()) {
@@ -872,41 +776,360 @@ private fun AdaptiveMemorySubTab(
                 key = { it.id },
                 contentType = { "conversation_turn_row" }
             ) { turn ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                ConversationTurnRow(turn = turn)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveBrainBannerCard(
+    memoryCount: Int,
+    intentCount: Int,
+    turnCount: Int,
+    learningState: LearningUiState,
+    onReflectNow: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.Psychology,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Self-Improving Personal Memory",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "$memoryCount insights • $intentCount intent contexts • $turnCount turns",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    )
+                }
+            }
+
+            Text(
+                text = learningState.lastSummary
+                    ?: "MAX automatically learns your preferences, routines, goals, and recent intent summaries—feeding them into Gemini Live, follow-up commands, and web search. Pin or clear anytime.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onReflectNow,
+                    enabled = !learningState.isLearning && (turnCount > 0 || intentCount > 0),
+                    modifier = Modifier.testTag("memory_reflect_now_button")
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${if (turn.speaker == "USER") "You" else "MAX"} • ${turn.source.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (turn.speaker == "USER") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = formatShortTime(turn.createdAtUtc),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = turn.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                    if (learningState.isLearning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Learning...")
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reflect & Improve Now")
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MemoryInsightCard(
+    mem: UserMemoryEntity,
+    onTogglePin: () -> Unit,
+    onDeleteMemory: () -> Unit
+) {
+    val statsLabel = remember(mem.reinforcementCount, mem.confidence) {
+        "Seen ${mem.reinforcementCount}x • ${(mem.confidence * 100).roundToInt()}%"
+    }
+    val evidenceLabel = remember(mem.evidenceSummary, mem.updatedAtUtc) {
+        if (mem.evidenceSummary.isNotBlank()) {
+            "${mem.evidenceSummary} • ${formatShortTime(mem.updatedAtUtc)}"
+        } else {
+            ""
+        }
+    }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(16.dp),
+        border = if (mem.pinned) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = mem.category,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = statsLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onTogglePin,
+                    modifier = Modifier.testTag("pin_memory_${mem.id}")
+                ) {
+                    Icon(
+                        Icons.Rounded.PushPin,
+                        contentDescription = if (mem.pinned) "Unpin memory" else "Pin memory",
+                        tint = if (mem.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onDeleteMemory,
+                    modifier = Modifier.testTag("forget_memory_${mem.id}")
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Forget insight")
+                }
+            }
+
+            Text(
+                text = mem.fact,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            if (evidenceLabel.isNotEmpty()) {
+                Text(
+                    text = evidenceLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntentHistoryHeaderRow(
+    intentCount: Int,
+    isCloudSynced: Boolean,
+    onClearIntentHistory: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                Icons.Rounded.AutoMode,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Column {
+                Text(
+                    text = "Recent Intent Context ($intentCount)",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = if (isCloudSynced) {
+                        "Persisted in DataStore + Firestore for Gemini follow-ups"
+                    } else {
+                        "Persisted in local DataStore for Gemini follow-ups"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (intentCount > 0) {
+            TextButton(
+                onClick = onClearIntentHistory,
+                modifier = Modifier.testTag("memory_clear_intent_history_button")
+            ) {
+                Text("Clear")
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntentSummaryRow(intent: IntentSummary) {
+    val statusSourceText = remember(intent.status, intent.source) {
+        "${intent.status.lowercase().replaceFirstChar { it.uppercase() }} • ${intent.source.uppercase()}"
+    }
+    val timeLabel = remember(intent.timestampUtc) { formatShortTime(intent.timestampUtc) }
+    val utteranceSnippet = remember(intent.userUtterance) {
+        if (intent.userUtterance.isNotBlank()) "\"${intent.userUtterance.take(120)}\"" else ""
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = intent.intentLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = statusSourceText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = intent.summary,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (utteranceSnippet.isNotEmpty()) {
+                Text(
+                    text = utteranceSnippet,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationHistoryHeaderRow(
+    turnCount: Int,
+    onClearHistory: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.History,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Saved Conversation History ($turnCount)",
+                style = MaterialTheme.typography.titleSmall
+            )
+        }
+        if (turnCount > 0) {
+            TextButton(
+                onClick = onClearHistory,
+                modifier = Modifier.testTag("clear_conversation_history_button")
+            ) {
+                Text("Clear")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationTurnRow(turn: ConversationTurnEntity) {
+    val speakerLabel = remember(turn.speaker, turn.source) {
+        "${if (turn.speaker == "USER") "You" else "MAX"} • ${turn.source.uppercase()}"
+    }
+    val timeLabel = remember(turn.createdAtUtc) { formatShortTime(turn.createdAtUtc) }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = speakerLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (turn.speaker == "USER") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = turn.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -968,6 +1191,10 @@ private fun IdeaCard(
     onDelete: () -> Unit
 ) {
     val statusRowState = rememberLazyListState()
+    val metaText = remember(idea.module, idea.category, idea.priority, idea.linkedDuplicateId) {
+        val dupNote = if (idea.linkedDuplicateId != null) " • Linked duplicate" else ""
+        "${idea.module} • ${idea.category} • ${idea.priority}$dupNote"
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(16.dp)
@@ -983,9 +1210,8 @@ private fun IdeaCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(idea.title, style = MaterialTheme.typography.titleSmall)
-                    val dupNote = if (idea.linkedDuplicateId != null) " • Linked duplicate" else ""
                     Text(
-                        text = "${idea.module} • ${idea.category} • ${idea.priority}$dupNote",
+                        text = metaText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

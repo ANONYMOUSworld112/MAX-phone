@@ -1,11 +1,13 @@
 package com.example.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.UUID
 
+@Immutable
 @Entity(tableName = "tasks")
 data class TaskEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -32,6 +34,7 @@ fun TaskEntity.parsedTags(): List<String> =
         .filter { it.isNotBlank() }
         .distinctBy { it.lowercase() }
 
+@Immutable
 @Entity(
     tableName = "task_categories",
     indices = [Index(value = ["name"], unique = true)]
@@ -46,6 +49,7 @@ data class TaskCategoryEntity(
     val createdAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(
     tableName = "task_tags",
     indices = [Index(value = ["name"], unique = true)]
@@ -103,6 +107,7 @@ object DefaultTaskCategories {
     )
 }
 
+@Immutable
 @Entity(
     tableName = "task_steps",
     foreignKeys = [
@@ -123,6 +128,7 @@ data class TaskStepEntity(
     val sortOrder: Int = 0
 )
 
+@Immutable
 @Entity(tableName = "reminders")
 data class ReminderEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -141,6 +147,7 @@ data class ReminderEntity(
     val updatedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "notes")
 data class NoteEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -154,6 +161,7 @@ data class NoteEntity(
     val updatedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "ideas")
 data class IdeaEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -171,6 +179,7 @@ data class IdeaEntity(
     val updatedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "vocabulary")
 data class VocabularyEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -180,6 +189,7 @@ data class VocabularyEntity(
     val createdAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "shopping_items")
 data class ShoppingItemEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -194,6 +204,7 @@ data class ShoppingItemEntity(
     val updatedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "expenses")
 data class ExpenseEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -209,6 +220,7 @@ data class ExpenseEntity(
     val updatedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "focus_sessions")
 data class FocusSessionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -220,6 +232,7 @@ data class FocusSessionEntity(
     val endedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "action_receipts")
 data class ActionReceiptEntity(
     @PrimaryKey val operationId: String = UUID.randomUUID().toString(),
@@ -252,6 +265,7 @@ data class SyncOutboxEntity(
     val createdAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "conversation_turns")
 data class ConversationTurnEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
@@ -265,6 +279,7 @@ data class ConversationTurnEntity(
     val updatedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "user_memories")
 data class UserMemoryEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),

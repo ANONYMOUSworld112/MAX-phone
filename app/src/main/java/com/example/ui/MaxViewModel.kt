@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.BatchExecutionResult
@@ -81,6 +82,7 @@ import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.TimeZone
 
+@Immutable
 sealed interface CommandStage {
     data object Idle : CommandStage
     data object Listening : CommandStage
@@ -112,6 +114,7 @@ enum class PomodoroPhase(
     LONG_BREAK("Long Break", "Long 15m", 15)
 }
 
+@Immutable
 data class FocusCompletionAlert(
     val label: String,
     val completedPhase: PomodoroPhase,
@@ -122,6 +125,7 @@ data class FocusCompletionAlert(
     val loggedAtUtc: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class FocusTimerState(
     val label: String = "Deep Focus",
     val phase: PomodoroPhase = PomodoroPhase.FOCUS,
@@ -134,6 +138,7 @@ data class FocusTimerState(
     val completionAlert: FocusCompletionAlert? = null
 )
 
+@Immutable
 sealed interface BreakdownDialogState {
     data object Hidden : BreakdownDialogState
     data class Loading(val task: TaskEntity) : BreakdownDialogState
@@ -141,6 +146,7 @@ sealed interface BreakdownDialogState {
     data class Error(val task: TaskEntity, val message: String) : BreakdownDialogState
 }
 
+@Immutable
 data class DuplicateIdeaPrompt(
     val proposedTitle: String,
     val proposedDescription: String,
@@ -150,12 +156,14 @@ data class DuplicateIdeaPrompt(
     val existingIdea: IdeaEntity
 )
 
+@Immutable
 data class ContactDisambiguationState(
     val query: String,
     val candidates: List<ContactCandidate>,
     val permissionNeeded: Boolean = false
 )
 
+@Immutable
 data class AuthUiState(
     val uid: String? = null,
     val isSignedIn: Boolean = false,
@@ -167,17 +175,20 @@ data class AuthUiState(
     val lastSyncMessage: String? = null
 )
 
+@Immutable
 data class UiBannerEvent(
     val message: String,
     val undoOperationId: String? = null
 )
 
+@Immutable
 data class LearningUiState(
     val isLearning: Boolean = false,
     val lastSummary: String? = null,
     val lastLearnedAtUtc: Long = 0L
 )
 
+@Immutable
 sealed interface WebSearchUiState {
     data object Idle : WebSearchUiState
     data class Searching(val query: String) : WebSearchUiState
@@ -185,6 +196,7 @@ sealed interface WebSearchUiState {
     data class Error(val query: String, val message: String) : WebSearchUiState
 }
 
+@Immutable
 sealed interface ApiKeyTestState {
     data object Idle : ApiKeyTestState
     data object Testing : ApiKeyTestState
@@ -204,6 +216,7 @@ data class ImageStudioUiState(
 
 enum class MonitoredActivityKind { TASK, REMINDER, FOCUS, SHOPPING }
 
+@Immutable
 data class MonitoredActivityItem(
     val id: String,
     val kind: MonitoredActivityKind,
@@ -214,6 +227,7 @@ data class MonitoredActivityItem(
     val isUrgent: Boolean
 )
 
+@Immutable
 data class CompletedActivityNotice(
     val id: String,
     val kind: MonitoredActivityKind,
@@ -223,6 +237,7 @@ data class CompletedActivityNotice(
     val undoOperationId: String? = null
 )
 
+@Immutable
 data class ActivityMonitorState(
     val isEnabled: Boolean = true,
     val activeItems: List<MonitoredActivityItem> = emptyList(),

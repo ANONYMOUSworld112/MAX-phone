@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -23,6 +24,7 @@ import com.example.data.repository.isSameLocalDay
 import java.util.Calendar
 import java.util.TimeZone
 
+@Immutable
 data class DailyDigestSummary(
     val generatedAtUtc: Long,
     val completedTasksCount: Int,

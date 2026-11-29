@@ -68,6 +68,7 @@ import com.example.data.local.parsedTags
 import com.example.data.repository.formatShortTime
 import com.example.data.repository.formatTimeOnly
 import com.example.data.repository.isSameLocalDay
+import com.example.platform.DailyDigestSummary
 import com.example.platform.ReminderScheduler
 import com.example.ui.ActivityMonitorState
 import com.example.ui.components.CategoryBadgePill
@@ -171,240 +172,31 @@ fun TodayScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Daily Summary Header & Weekly Review
             item(key = "daily_brief_card", contentType = "overview_header") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(22.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = if (selectedCategory != null) {
-                                        "Today • $selectedCategory"
-                                    } else {
-                                        "Today's Overview"
-                                    },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "${doneTodayTasks.size} done today • ${openTasks.size} open • ${activeReminders.size} reminders",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
-                                )
-                            }
-                            Icon(
-                                Icons.Rounded.Insights,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { completionRatio },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "$completedCommitments of $totalCommitments commitments done",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                            )
-                            TextButton(
-                                onClick = onNavigateToHistory,
-                                modifier = Modifier.testTag("today_overview_history_btn")
-                            ) {
-                                Text("Date & Time Log")
-                            }
-                        }
-                    }
-                }
+                TodayOverviewHeaderCard(
+                    selectedCategory = selectedCategory,
+                    doneTodayCount = doneTodayTasks.size,
+                    openCount = openTasks.size,
+                    activeReminderCount = activeReminders.size,
+                    completedCommitments = completedCommitments,
+                    totalCommitments = totalCommitments,
+                    completionRatio = completionRatio,
+                    onNavigateToHistory = onNavigateToHistory
+                )
             }
 
-            // Daily Digest Card (Completed Tasks + Logged Expenses Summary & Preferred Schedule)
             item(key = "today_daily_digest_card", contentType = "daily_digest_card") {
-                val digestTimeLabel = remember(preferences.dailyDigestHour, preferences.dailyDigestMinute) {
-                    formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
-                }
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("today_daily_digest_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Daily Digest Summary",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (preferences.dailyDigestEnabled) {
-                                            "Scheduled daily at $digestTimeLabel"
-                                        } else {
-                                            "Daily Digest notification paused"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = preferences.dailyDigestEnabled,
-                                onCheckedChange = onSetDailyDigestEnabled,
-                                modifier = Modifier.testTag("today_digest_toggle")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = Color(0xFF10B981),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = "${dailyDigestSummary.completedTasksCount} Completed",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "${dailyDigestSummary.openTasksCount} open tasks",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = dailyDigestSummary.totalExpenseFormatted,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "${dailyDigestSummary.loggedExpensesCount} logged today",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (dailyDigestSummary.completedTaskTitles.isNotEmpty() || dailyDigestSummary.expenseHighlights.isNotEmpty()) {
-                            Text(
-                                text = buildList {
-                                    if (dailyDigestSummary.completedTaskTitles.isNotEmpty()) {
-                                        add("Tasks: ${dailyDigestSummary.completedTaskTitles.joinToString(", ")}")
-                                    }
-                                    if (dailyDigestSummary.expenseHighlights.isNotEmpty()) {
-                                        add("Spend: ${dailyDigestSummary.expenseHighlights.joinToString(", ")}")
-                                    }
-                                }.joinToString(" • "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = { showDigestTimePicker = true },
-                                modifier = Modifier.testTag("today_digest_time_button")
-                            ) {
-                                Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(digestTimeLabel)
-                            }
-                            Button(
-                                onClick = onSendDailyDigestNow,
-                                modifier = Modifier.testTag("today_send_digest_now_button")
-                            ) {
-                                Text("Send Digest Now")
-                            }
-                        }
-                    }
-                }
+                TodayDailyDigestCard(
+                    dailyDigestEnabled = preferences.dailyDigestEnabled,
+                    dailyDigestHour = preferences.dailyDigestHour,
+                    dailyDigestMinute = preferences.dailyDigestMinute,
+                    dailyDigestSummary = dailyDigestSummary,
+                    onSetDailyDigestEnabled = onSetDailyDigestEnabled,
+                    onOpenDigestTimePicker = { showDigestTimePicker = true },
+                    onSendDailyDigestNow = onSendDailyDigestNow
+                )
             }
 
-            // Category Filter Bar for Today
             item(key = "today_category_filter_row", contentType = "category_filter_row") {
                 CategoryFilterRow(
                     categories = categories,
@@ -416,46 +208,14 @@ fun TodayScreen(
                 )
             }
 
-            // Live Activity Monitor Strip
             item(key = "today_activity_monitor_strip", contentType = "monitor_strip") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("today_monitor_strip")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (activityMonitor.isEnabled) {
-                                    "Activity Monitor Active • ${activityMonitor.activeItems.size} tracked"
-                                } else {
-                                    "Activity Monitor Paused"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = activityMonitor.latestAnnouncement
-                                    ?: "${activityMonitor.recentlyCompleted.size} auto-flagged COMPLETED this session",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
-                            )
-                        }
-                        TextButton(onClick = onNavigateToCommand) {
-                            Text("Monitor")
-                        }
-                    }
-                }
+                TodayActivityMonitorStrip(
+                    isEnabled = activityMonitor.isEnabled,
+                    activeCount = activityMonitor.activeItems.size,
+                    recentlyCompletedCount = activityMonitor.recentlyCompleted.size,
+                    latestAnnouncement = activityMonitor.latestAnnouncement,
+                    onNavigateToCommand = onNavigateToCommand
+                )
             }
 
             // Daily Top Three
@@ -663,6 +423,307 @@ fun TodayScreen(
 
             item(key = "today_bottom_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayOverviewHeaderCard(
+    selectedCategory: String?,
+    doneTodayCount: Int,
+    openCount: Int,
+    activeReminderCount: Int,
+    completedCommitments: Int,
+    totalCommitments: Int,
+    completionRatio: Float,
+    onNavigateToHistory: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = if (selectedCategory != null) {
+                            "Today • $selectedCategory"
+                        } else {
+                            "Today's Overview"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "$doneTodayCount done today • $openCount open • $activeReminderCount reminders",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
+                    )
+                }
+                Icon(
+                    Icons.Rounded.Insights,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            LinearProgressIndicator(
+                progress = { completionRatio },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$completedCommitments of $totalCommitments commitments done",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                )
+                TextButton(
+                    onClick = onNavigateToHistory,
+                    modifier = Modifier.testTag("today_overview_history_btn")
+                ) {
+                    Text("Date & Time Log")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayDailyDigestCard(
+    dailyDigestEnabled: Boolean,
+    dailyDigestHour: Int,
+    dailyDigestMinute: Int,
+    dailyDigestSummary: DailyDigestSummary,
+    onSetDailyDigestEnabled: (Boolean) -> Unit,
+    onOpenDigestTimePicker: () -> Unit,
+    onSendDailyDigestNow: () -> Unit
+) {
+    val digestTimeLabel = remember(dailyDigestHour, dailyDigestMinute) {
+        formatDigestTimeLabel(dailyDigestHour, dailyDigestMinute)
+    }
+    val highlightsText = remember(dailyDigestSummary.completedTaskTitles, dailyDigestSummary.expenseHighlights) {
+        buildList {
+            if (dailyDigestSummary.completedTaskTitles.isNotEmpty()) {
+                add("Tasks: ${dailyDigestSummary.completedTaskTitles.joinToString(", ")}")
+            }
+            if (dailyDigestSummary.expenseHighlights.isNotEmpty()) {
+                add("Spend: ${dailyDigestSummary.expenseHighlights.joinToString(", ")}")
+            }
+        }.joinToString(" • ")
+    }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("today_daily_digest_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Daily Digest Summary",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (dailyDigestEnabled) {
+                                "Scheduled daily at $digestTimeLabel"
+                            } else {
+                                "Daily Digest notification paused"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = dailyDigestEnabled,
+                    onCheckedChange = onSetDailyDigestEnabled,
+                    modifier = Modifier.testTag("today_digest_toggle")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF10B981),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "${dailyDigestSummary.completedTasksCount} Completed",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${dailyDigestSummary.openTasksCount} open tasks",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = dailyDigestSummary.totalExpenseFormatted,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${dailyDigestSummary.loggedExpensesCount} logged today",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (highlightsText.isNotEmpty()) {
+                Text(
+                    text = highlightsText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onOpenDigestTimePicker,
+                    modifier = Modifier.testTag("today_digest_time_button")
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(digestTimeLabel)
+                }
+                Button(
+                    onClick = onSendDailyDigestNow,
+                    modifier = Modifier.testTag("today_send_digest_now_button")
+                ) {
+                    Text("Send Digest Now")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayActivityMonitorStrip(
+    isEnabled: Boolean,
+    activeCount: Int,
+    recentlyCompletedCount: Int,
+    latestAnnouncement: String?,
+    onNavigateToCommand: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("today_monitor_strip")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isEnabled) {
+                        "Activity Monitor Active • $activeCount tracked"
+                    } else {
+                        "Activity Monitor Paused"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = latestAnnouncement
+                        ?: "$recentlyCompletedCount auto-flagged COMPLETED this session",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
+            TextButton(onClick = onNavigateToCommand) {
+                Text("Monitor")
             }
         }
     }

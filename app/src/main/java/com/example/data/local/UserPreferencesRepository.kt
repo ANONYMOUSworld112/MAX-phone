@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -17,6 +18,7 @@ import java.util.Locale
 
 private val Context.maxPrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "max_prefs")
 
+@Immutable
 data class UserPreferences(
     val onboardingComplete: Boolean = false,
     val aiConsentGranted: Boolean = true,

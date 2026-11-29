@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,7 @@ fun resolveCategoryColor(categoryName: String, categories: List<TaskCategoryEnti
     return if (matched != null) Color(matched.colorHex) else Color(0xFFD4AF37)
 }
 
+@Immutable
 data class DateWiseTaskGroup(
     val dateKey: String,
     val dateHeader: String,

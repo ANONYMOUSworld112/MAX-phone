@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,8 +91,8 @@ import com.example.ui.components.EditTaskCategoryTagsDialog
 import com.example.ui.components.TagFilterRow
 import com.example.ui.components.TaskTagsStrip
 import com.example.ui.components.TimelineTaskRow
+import com.example.ui.components.buildCategoryColorMap
 import com.example.ui.components.groupTasksDateAndTimeWise
-import com.example.ui.components.resolveCategoryColor
 import com.example.ui.components.timelineTimestampUtc
 
 @Composable
@@ -137,46 +136,11 @@ fun TasksRemindersScreen(
     var showAddReminderDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var editingMetaTask by remember { mutableStateOf<TaskEntity?>(null) }
-    var dateRangeFilter by remember { mutableStateOf("ALL") } // ALL, TODAY, WEEK, MONTH
-    var reminderFilter by remember { mutableStateOf("ACTIVE") } // ACTIVE, DONE
-
-    val viewModeRowState = rememberLazyListState()
-    val dateRangeRowState = rememberLazyListState()
-    val timelineListState = rememberLazyListState()
-    val tasksListState = rememberLazyListState()
-    val remindersListState = rememberLazyListState()
 
     val activeTaskCount = remember(tasks) { tasks.count { it.status != "DONE" } }
     val activeReminderCount = remember(reminders) {
         reminders.count { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
     }
-    val completedReminderCount = remember(reminders) {
-        reminders.count { it.state == "DONE" || it.state == "SKIPPED" }
-    }
-
-    val categoryCounts = remember(tasks) {
-        tasks.groupingBy { it.category }.eachCount()
-    }
-
-    val allAvailableTags = remember(tasks, tags) {
-        val fromTasks = tasks.flatMap { it.parsedTags() }
-        val fromDb = tags.map { it.name }
-        (fromTasks + fromDb)
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
-            .sortedBy { it.lowercase() }
-    }
-
-    val categoryAndTagFilteredTasks = remember(tasks, selectedCategory, selectedTag) {
-        tasks.filter { task ->
-            val catOk = selectedCategory == null || task.category.equals(selectedCategory, ignoreCase = true)
-            val tagOk = selectedTag == null || task.parsedTags().any { it.equals(selectedTag, ignoreCase = true) }
-            catOk && tagOk
-        }
-    }
-
-    val now = remember(tasks, dateRangeFilter) { System.currentTimeMillis() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -187,372 +151,46 @@ fun TasksRemindersScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    modifier = Modifier.testTag("tab_tasks")
-                ) {
-                    Text("Tasks ($activeTaskCount/$MAX_ACTIVE_TASKS)")
-                }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    modifier = Modifier.testTag("tab_reminders")
-                ) {
-                    Text("Reminders ($activeReminderCount/$MAX_ACTIVE_REMINDERS)")
-                }
-            }
+            TasksRemindersSegmentedHeader(
+                selectedTab = selectedTab,
+                activeTaskCount = activeTaskCount,
+                activeReminderCount = activeReminderCount,
+                onSelectTab = { selectedTab = it }
+            )
 
             if (selectedTab == 0) {
-                val scopedActiveCount = remember(categoryAndTagFilteredTasks) {
-                    categoryAndTagFilteredTasks.count { it.status != "DONE" }
-                }
-                val scopedDoneCount = remember(categoryAndTagFilteredTasks) {
-                    categoryAndTagFilteredTasks.count { it.status == "DONE" }
-                }
-                val viewModes = remember(scopedActiveCount, scopedDoneCount, categoryAndTagFilteredTasks.size) {
-                    listOf(
-                        Triple("OPEN", "Active ($scopedActiveCount)", null),
-                        Triple("DONE", "Done History ($scopedDoneCount)", Icons.Rounded.History),
-                        Triple("TIMELINE", "Date & Time", Icons.Rounded.Schedule),
-                        Triple("ALL", "All (${categoryAndTagFilteredTasks.size})", null)
-                    )
-                }
-
-                // View Mode Chips: Active | Done History | Timeline | All
-                LazyRow(
-                    state = viewModeRowState,
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(
-                        items = viewModes,
-                        key = { it.first },
-                        contentType = { "view_mode_chip" }
-                    ) { (key, label, icon) ->
-                        FilterChip(
-                            selected = taskFilter == key,
-                            onClick = { onSelectTaskFilter(key) },
-                            label = { Text(label, maxLines = 1) },
-                            leadingIcon = icon?.let {
-                                { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            },
-                            modifier = Modifier.testTag("task_filter_${key.lowercase()}")
-                        )
-                    }
-                }
-
-                // Category Filter Bar + Add Custom Category
-                CategoryFilterRow(
+                TasksTabSection(
+                    tasks = tasks,
+                    taskSteps = taskSteps,
                     categories = categories,
+                    tags = tags,
                     selectedCategory = selectedCategory,
-                    taskCountsByCategory = categoryCounts,
-                    totalCount = tasks.size,
-                    onSelectCategory = onSelectCategory,
-                    onAddCategoryClick = { showAddCategoryDialog = true },
-                    tagPrefix = "tasks_cat"
-                )
-
-                // Tag Filter Bar (shown when tags exist)
-                TagFilterRow(
-                    availableTags = allAvailableTags,
                     selectedTag = selectedTag,
+                    taskFilter = taskFilter,
+                    onSelectCategory = onSelectCategory,
                     onSelectTag = onSelectTag,
-                    tagPrefix = "tasks_tag"
+                    onSelectTaskFilter = onSelectTaskFilter,
+                    onShowAddCategoryDialog = { showAddCategoryDialog = true },
+                    onEditTaskMeta = { editingMetaTask = it },
+                    onToggleTaskDone = onToggleTaskDone,
+                    onToggleTopThree = onToggleTopThree,
+                    onDeleteTask = onDeleteTask,
+                    onToggleTaskStep = onToggleTaskStep,
+                    onRequestBreakdown = onRequestBreakdown
                 )
-
-                val stepsByTask = remember(taskSteps) { taskSteps.groupBy { it.taskId } }
-
-                if (taskFilter == "DONE" || taskFilter == "TIMELINE") {
-                    // Date-Wise & Time-Wise View ("what had done so far" + full schedule timeline)
-                    val completedScopedTasks = remember(categoryAndTagFilteredTasks) {
-                        categoryAndTagFilteredTasks.filter { it.status == "DONE" }
-                    }
-                    val dateGroups = remember(categoryAndTagFilteredTasks, completedScopedTasks, taskFilter, dateRangeFilter, now) {
-                        val baseList = if (taskFilter == "DONE") completedScopedTasks else categoryAndTagFilteredTasks
-                        val dateScopedList = when (dateRangeFilter) {
-                            "TODAY" -> baseList.filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
-                            "WEEK" -> baseList.filter { it.timelineTimestampUtc() >= now - 7L * 24L * 60L * 60L * 1000L }
-                            "MONTH" -> baseList.filter { it.timelineTimestampUtc() >= now - 30L * 24L * 60L * 60L * 1000L }
-                            else -> baseList
-                        }
-                        groupTasksDateAndTimeWise(dateScopedList, now)
-                    }
-                    val dateRangeOptions = remember {
-                        listOf(
-                            "ALL" to "All Dates",
-                            "TODAY" to "Today",
-                            "WEEK" to "Last 7 Days",
-                            "MONTH" to "Last 30 Days"
-                        )
-                    }
-
-                    LazyColumn(
-                        state = timelineListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 84.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (taskFilter == "DONE") {
-                            item(key = "done_so_far_summary", contentType = "done_summary_card") {
-                                DoneSoFarSummaryCard(
-                                    allCompletedTasks = completedScopedTasks,
-                                    categories = categories,
-                                    selectedCategory = selectedCategory,
-                                    onSelectCategory = onSelectCategory
-                                )
-                            }
-                        }
-
-                        // Date Range Quick Filter
-                        item(key = "date_range_filter_row", contentType = "date_range_filter") {
-                            LazyRow(
-                                state = dateRangeRowState,
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(
-                                    items = dateRangeOptions,
-                                    key = { it.first },
-                                    contentType = { "date_range_chip" }
-                                ) { (code, label) ->
-                                    FilterChip(
-                                        selected = dateRangeFilter == code,
-                                        onClick = { dateRangeFilter = code },
-                                        label = { Text(label) },
-                                        modifier = Modifier.testTag("date_range_${code.lowercase()}")
-                                    )
-                                }
-                            }
-                        }
-
-                        if (dateGroups.isEmpty()) {
-                            item(key = "timeline_empty_state", contentType = "empty_state") {
-                                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = if (taskFilter == "DONE") {
-                                            "No completed tasks match this filter yet. Finish a task to see your date-wise and time-wise progress here."
-                                        } else {
-                                            "No tasks recorded for this filter and date range yet. Tap + to create a categorized, tagged task."
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(18.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            dateGroups.forEach { group ->
-                                item(
-                                    key = "date_hdr_${group.dateKey}",
-                                    contentType = "date_group_header"
-                                ) {
-                                    DateGroupHeaderRow(
-                                        dateHeader = group.dateHeader,
-                                        completedCount = group.items.count { it.status == "DONE" },
-                                        totalCount = group.items.size
-                                    )
-                                }
-                                itemsIndexed(
-                                    items = group.items,
-                                    key = { _, item -> "tl_${group.dateKey}_${item.id}" },
-                                    contentType = { _, _ -> "timeline_task_row" }
-                                ) { idx, task ->
-                                    TimelineTaskRow(
-                                        task = task,
-                                        categoryColor = resolveCategoryColor(task.category, categories),
-                                        isLastInGroup = idx == group.items.lastIndex,
-                                        onToggleDone = { onToggleTaskDone(task.id) },
-                                        onEditCategoryTags = { editingMetaTask = task },
-                                        onTagClick = { clickedTag -> onSelectTag(clickedTag) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val filtered = remember(categoryAndTagFilteredTasks, taskFilter) {
-                        categoryAndTagFilteredTasks.filter {
-                            when (taskFilter) {
-                                "OPEN" -> it.status != "DONE"
-                                else -> true
-                            }
-                        }
-                    }
-
-                    LazyColumn(
-                        state = tasksListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 84.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (filtered.isEmpty()) {
-                            item(key = "tasks_empty_state", contentType = "empty_state") {
-                                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = if (selectedCategory != null || selectedTag != null) {
-                                                "No tasks match the active category/tag filter."
-                                            } else {
-                                                "No active tasks! Tap + to create one with a category & tags, or capture by voice on Live."
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (selectedCategory != null || selectedTag != null) {
-                                            TextButton(
-                                                onClick = {
-                                                    onSelectCategory(null)
-                                                    onSelectTag(null)
-                                                }
-                                            ) {
-                                                Text("Clear Filters")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            items(
-                                items = filtered,
-                                key = { it.id },
-                                contentType = { "task_item_card" }
-                            ) { task ->
-                                TaskItemCard(
-                                    task = task,
-                                    categoryColor = resolveCategoryColor(task.category, categories),
-                                    steps = stepsByTask[task.id].orEmpty(),
-                                    onToggleDone = { onToggleTaskDone(task.id) },
-                                    onToggleTopThree = { onToggleTopThree(task.id) },
-                                    onEditCategoryTags = { editingMetaTask = task },
-                                    onTagClick = { clickedTag -> onSelectTag(clickedTag) },
-                                    onDelete = { onDeleteTask(task.id) },
-                                    onToggleStep = onToggleTaskStep,
-                                    onBreakDown = { onRequestBreakdown(task) }
-                                )
-                            }
-                        }
-                    }
-                }
             } else {
-                // Reminder Health Banner
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (notificationsEnabled && exactAlarmsEnabled) {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        } else {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        }
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (notificationsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.WarningAmber,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Reminder Health", style = MaterialTheme.typography.titleSmall)
-                        }
-                        Text(
-                            text = buildString {
-                                append(if (notificationsEnabled) "Notifications: Enabled" else "Notifications: Disabled")
-                                append(" • ")
-                                append(if (exactAlarmsEnabled) "Exact alarms: Active" else "Exact alarms: Inexact fallback")
-                                append(". Note: OEM battery savers can delay background alerts.")
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!notificationsEnabled) {
-                                TextButton(onClick = onRequestNotificationPermission) {
-                                    Text("Enable Notifications")
-                                }
-                            }
-                            if (!exactAlarmsEnabled) {
-                                TextButton(onClick = onOpenAlarmSettings) {
-                                    Text("Allow Exact Alarms")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        "ACTIVE" to "Active ($activeReminderCount)",
-                        "DONE" to "Completed ($completedReminderCount)"
-                    ).forEach { (key, label) ->
-                        FilterChip(
-                            selected = reminderFilter == key,
-                            onClick = { reminderFilter = key },
-                            label = { Text(label) },
-                            modifier = Modifier.testTag("reminder_filter_${key.lowercase()}")
-                        )
-                    }
-                }
-
-                val filteredReminders = remember(reminders, reminderFilter) {
-                    reminders.filter { rem ->
-                        if (reminderFilter == "ACTIVE") {
-                            rem.state == "SCHEDULED" || rem.state == "SNOOZED" || rem.state == "MISSED"
-                        } else {
-                            rem.state == "DONE" || rem.state == "SKIPPED"
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    state = remindersListState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (filteredReminders.isEmpty()) {
-                        item(key = "reminders_empty_state", contentType = "empty_state") {
-                            OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = if (reminderFilter == "DONE") {
-                                        "No completed reminders yet. Finished reminders move here automatically with a COMPLETED flag."
-                                    } else {
-                                        "No active reminders scheduled. Tap + to schedule one with optional recurrence."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(18.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        items(
-                            items = filteredReminders,
-                            key = { it.id },
-                            contentType = { "reminder_management_card" }
-                        ) { rem ->
-                            ReminderManagementCard(
-                                reminder = rem,
-                                onDone = { onMarkReminderDone(rem.id) },
-                                onSnooze = { onSnoozeReminder(rem.id) },
-                                onSkip = { onSkipReminder(rem.id) },
-                                onDelete = { onDeleteReminder(rem.id) }
-                            )
-                        }
-                    }
-                }
+                RemindersTabSection(
+                    reminders = reminders,
+                    activeReminderCount = activeReminderCount,
+                    notificationsEnabled = notificationsEnabled,
+                    exactAlarmsEnabled = exactAlarmsEnabled,
+                    onMarkReminderDone = onMarkReminderDone,
+                    onSnoozeReminder = onSnoozeReminder,
+                    onSkipReminder = onSkipReminder,
+                    onDeleteReminder = onDeleteReminder,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onOpenAlarmSettings = onOpenAlarmSettings
+                )
             }
         }
 
@@ -616,7 +254,564 @@ fun TasksRemindersScreen(
         )
     }
 
-    // AI Task Breakdown Dialog
+    TaskBreakdownDialogHost(
+        breakdownDialog = breakdownDialog,
+        onUpdateBreakdownStep = onUpdateBreakdownStep,
+        onRemoveBreakdownStep = onRemoveBreakdownStep,
+        onSaveBreakdown = onSaveBreakdown,
+        onDismissBreakdown = onDismissBreakdown
+    )
+}
+
+@Composable
+private fun TasksRemindersSegmentedHeader(
+    selectedTab: Int,
+    activeTaskCount: Int,
+    activeReminderCount: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        SegmentedButton(
+            selected = selectedTab == 0,
+            onClick = { onSelectTab(0) },
+            shape = SegmentedButtonDefaults.itemShape(0, 2),
+            modifier = Modifier.testTag("tab_tasks")
+        ) {
+            Text("Tasks ($activeTaskCount/$MAX_ACTIVE_TASKS)")
+        }
+        SegmentedButton(
+            selected = selectedTab == 1,
+            onClick = { onSelectTab(1) },
+            shape = SegmentedButtonDefaults.itemShape(1, 2),
+            modifier = Modifier.testTag("tab_reminders")
+        ) {
+            Text("Reminders ($activeReminderCount/$MAX_ACTIVE_REMINDERS)")
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.TasksTabSection(
+    tasks: List<TaskEntity>,
+    taskSteps: List<TaskStepEntity>,
+    categories: List<TaskCategoryEntity>,
+    tags: List<TaskTagEntity>,
+    selectedCategory: String?,
+    selectedTag: String?,
+    taskFilter: String,
+    onSelectCategory: (String?) -> Unit,
+    onSelectTag: (String?) -> Unit,
+    onSelectTaskFilter: (String) -> Unit,
+    onShowAddCategoryDialog: () -> Unit,
+    onEditTaskMeta: (TaskEntity) -> Unit,
+    onToggleTaskDone: (String) -> Unit,
+    onToggleTopThree: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onToggleTaskStep: (String, Boolean) -> Unit,
+    onRequestBreakdown: (TaskEntity) -> Unit
+) {
+    val categoryCounts = remember(tasks) {
+        tasks.groupingBy { it.category }.eachCount()
+    }
+    val categoryColorMap = remember(categories) {
+        buildCategoryColorMap(categories)
+    }
+    val allAvailableTags = remember(tasks, tags) {
+        val fromTasks = tasks.flatMap { it.parsedTags() }
+        val fromDb = tags.map { it.name }
+        (fromTasks + fromDb)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+    }
+    val categoryAndTagFilteredTasks = remember(tasks, selectedCategory, selectedTag) {
+        if (selectedCategory == null && selectedTag == null) {
+            tasks
+        } else {
+            tasks.filter { task ->
+                val catOk = selectedCategory == null || task.category.equals(selectedCategory, ignoreCase = true)
+                val tagOk = selectedTag == null || task.parsedTags().any { it.equals(selectedTag, ignoreCase = true) }
+                catOk && tagOk
+            }
+        }
+    }
+
+    TasksViewModeFilterRow(
+        categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
+        taskFilter = taskFilter,
+        onSelectTaskFilter = onSelectTaskFilter
+    )
+
+    CategoryFilterRow(
+        categories = categories,
+        selectedCategory = selectedCategory,
+        taskCountsByCategory = categoryCounts,
+        totalCount = tasks.size,
+        onSelectCategory = onSelectCategory,
+        onAddCategoryClick = onShowAddCategoryDialog,
+        tagPrefix = "tasks_cat"
+    )
+
+    TagFilterRow(
+        availableTags = allAvailableTags,
+        selectedTag = selectedTag,
+        onSelectTag = onSelectTag,
+        tagPrefix = "tasks_tag"
+    )
+
+    if (taskFilter == "DONE" || taskFilter == "TIMELINE") {
+        TasksTimelineLazyList(
+            categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
+            categories = categories,
+            categoryColorMap = categoryColorMap,
+            selectedCategory = selectedCategory,
+            taskFilter = taskFilter,
+            onSelectCategory = onSelectCategory,
+            onSelectTag = onSelectTag,
+            onToggleTaskDone = onToggleTaskDone,
+            onEditTaskMeta = onEditTaskMeta,
+            modifier = Modifier.weight(1f)
+        )
+    } else {
+        val stepsByTask = remember(taskSteps) { taskSteps.groupBy { it.taskId } }
+        TasksStandardLazyList(
+            categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
+            stepsByTask = stepsByTask,
+            categoryColorMap = categoryColorMap,
+            selectedCategory = selectedCategory,
+            selectedTag = selectedTag,
+            taskFilter = taskFilter,
+            onSelectCategory = onSelectCategory,
+            onSelectTag = onSelectTag,
+            onToggleTaskDone = onToggleTaskDone,
+            onToggleTopThree = onToggleTopThree,
+            onEditTaskMeta = onEditTaskMeta,
+            onDeleteTask = onDeleteTask,
+            onToggleTaskStep = onToggleTaskStep,
+            onRequestBreakdown = onRequestBreakdown,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun TasksViewModeFilterRow(
+    categoryAndTagFilteredTasks: List<TaskEntity>,
+    taskFilter: String,
+    onSelectTaskFilter: (String) -> Unit
+) {
+    val viewModeRowState = rememberLazyListState()
+    val scopedActiveCount = remember(categoryAndTagFilteredTasks) {
+        categoryAndTagFilteredTasks.count { it.status != "DONE" }
+    }
+    val scopedDoneCount = remember(categoryAndTagFilteredTasks) {
+        categoryAndTagFilteredTasks.count { it.status == "DONE" }
+    }
+    val viewModes = remember(scopedActiveCount, scopedDoneCount, categoryAndTagFilteredTasks.size) {
+        listOf(
+            Triple("OPEN", "Active ($scopedActiveCount)", null),
+            Triple("DONE", "Done History ($scopedDoneCount)", Icons.Rounded.History),
+            Triple("TIMELINE", "Date & Time", Icons.Rounded.Schedule),
+            Triple("ALL", "All (${categoryAndTagFilteredTasks.size})", null)
+        )
+    }
+
+    LazyRow(
+        state = viewModeRowState,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(
+            items = viewModes,
+            key = { it.first },
+            contentType = { "view_mode_chip" }
+        ) { (key, label, icon) ->
+            FilterChip(
+                selected = taskFilter == key,
+                onClick = { onSelectTaskFilter(key) },
+                label = { Text(label, maxLines = 1) },
+                leadingIcon = icon?.let {
+                    { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                },
+                modifier = Modifier.testTag("task_filter_${key.lowercase()}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun TasksTimelineLazyList(
+    categoryAndTagFilteredTasks: List<TaskEntity>,
+    categories: List<TaskCategoryEntity>,
+    categoryColorMap: Map<String, Color>,
+    selectedCategory: String?,
+    taskFilter: String,
+    onSelectCategory: (String?) -> Unit,
+    onSelectTag: (String?) -> Unit,
+    onToggleTaskDone: (String) -> Unit,
+    onEditTaskMeta: (TaskEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dateRangeFilter by remember { mutableStateOf("ALL") } // ALL, TODAY, WEEK, MONTH
+    val timelineListState = rememberLazyListState()
+    val dateRangeRowState = rememberLazyListState()
+    val now = remember(categoryAndTagFilteredTasks, dateRangeFilter) { System.currentTimeMillis() }
+
+    val completedScopedTasks = remember(categoryAndTagFilteredTasks) {
+        categoryAndTagFilteredTasks.filter { it.status == "DONE" }
+    }
+    val dateGroups = remember(categoryAndTagFilteredTasks, completedScopedTasks, taskFilter, dateRangeFilter, now) {
+        val baseList = if (taskFilter == "DONE") completedScopedTasks else categoryAndTagFilteredTasks
+        val dateScopedList = when (dateRangeFilter) {
+            "TODAY" -> baseList.filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
+            "WEEK" -> baseList.filter { it.timelineTimestampUtc() >= now - 7L * 24L * 60L * 60L * 1000L }
+            "MONTH" -> baseList.filter { it.timelineTimestampUtc() >= now - 30L * 24L * 60L * 60L * 1000L }
+            else -> baseList
+        }
+        groupTasksDateAndTimeWise(dateScopedList, now)
+    }
+    val dateRangeOptions = remember {
+        listOf(
+            "ALL" to "All Dates",
+            "TODAY" to "Today",
+            "WEEK" to "Last 7 Days",
+            "MONTH" to "Last 30 Days"
+        )
+    }
+
+    LazyColumn(
+        state = timelineListState,
+        modifier = modifier,
+        contentPadding = PaddingValues(bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (taskFilter == "DONE") {
+            item(key = "done_so_far_summary", contentType = "done_summary_card") {
+                DoneSoFarSummaryCard(
+                    allCompletedTasks = completedScopedTasks,
+                    categories = categories,
+                    selectedCategory = selectedCategory,
+                    onSelectCategory = onSelectCategory
+                )
+            }
+        }
+
+        item(key = "date_range_filter_row", contentType = "date_range_filter") {
+            LazyRow(
+                state = dateRangeRowState,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(
+                    items = dateRangeOptions,
+                    key = { it.first },
+                    contentType = { "date_range_chip" }
+                ) { (code, label) ->
+                    FilterChip(
+                        selected = dateRangeFilter == code,
+                        onClick = { dateRangeFilter = code },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("date_range_${code.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        if (dateGroups.isEmpty()) {
+            item(key = "timeline_empty_state", contentType = "empty_state") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (taskFilter == "DONE") {
+                            "No completed tasks match this filter yet. Finish a task to see your date-wise and time-wise progress here."
+                        } else {
+                            "No tasks recorded for this filter and date range yet. Tap + to create a categorized, tagged task."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            dateGroups.forEach { group ->
+                item(
+                    key = "date_hdr_${group.dateKey}",
+                    contentType = "date_group_header"
+                ) {
+                    val doneCount = remember(group.items) { group.items.count { it.status == "DONE" } }
+                    DateGroupHeaderRow(
+                        dateHeader = group.dateHeader,
+                        completedCount = doneCount,
+                        totalCount = group.items.size
+                    )
+                }
+                itemsIndexed(
+                    items = group.items,
+                    key = { _, item -> "tl_${group.dateKey}_${item.id}" },
+                    contentType = { _, _ -> "timeline_task_row" }
+                ) { idx, task ->
+                    val catColor = categoryColorMap[task.category.lowercase()] ?: Color(0xFFD4AF37)
+                    TimelineTaskRow(
+                        task = task,
+                        categoryColor = catColor,
+                        isLastInGroup = idx == group.items.lastIndex,
+                        onToggleDone = { onToggleTaskDone(task.id) },
+                        onEditCategoryTags = { onEditTaskMeta(task) },
+                        onTagClick = { clickedTag -> onSelectTag(clickedTag) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TasksStandardLazyList(
+    categoryAndTagFilteredTasks: List<TaskEntity>,
+    stepsByTask: Map<String, List<TaskStepEntity>>,
+    categoryColorMap: Map<String, Color>,
+    selectedCategory: String?,
+    selectedTag: String?,
+    taskFilter: String,
+    onSelectCategory: (String?) -> Unit,
+    onSelectTag: (String?) -> Unit,
+    onToggleTaskDone: (String) -> Unit,
+    onToggleTopThree: (String) -> Unit,
+    onEditTaskMeta: (TaskEntity) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onToggleTaskStep: (String, Boolean) -> Unit,
+    onRequestBreakdown: (TaskEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tasksListState = rememberLazyListState()
+    val filtered = remember(categoryAndTagFilteredTasks, taskFilter) {
+        if (taskFilter == "OPEN") {
+            categoryAndTagFilteredTasks.filter { it.status != "DONE" }
+        } else {
+            categoryAndTagFilteredTasks
+        }
+    }
+
+    LazyColumn(
+        state = tasksListState,
+        modifier = modifier,
+        contentPadding = PaddingValues(bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (filtered.isEmpty()) {
+            item(key = "tasks_empty_state", contentType = "empty_state") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (selectedCategory != null || selectedTag != null) {
+                                "No tasks match the active category/tag filter."
+                            } else {
+                                "No active tasks! Tap + to create one with a category & tags, or capture by voice on Live."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (selectedCategory != null || selectedTag != null) {
+                            TextButton(
+                                onClick = {
+                                    onSelectCategory(null)
+                                    onSelectTag(null)
+                                }
+                            ) {
+                                Text("Clear Filters")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            items(
+                items = filtered,
+                key = { it.id },
+                contentType = { "task_item_card" }
+            ) { task ->
+                val catColor = categoryColorMap[task.category.lowercase()] ?: Color(0xFFD4AF37)
+                TaskItemCard(
+                    task = task,
+                    categoryColor = catColor,
+                    steps = stepsByTask[task.id].orEmpty(),
+                    onToggleDone = { onToggleTaskDone(task.id) },
+                    onToggleTopThree = { onToggleTopThree(task.id) },
+                    onEditCategoryTags = { onEditTaskMeta(task) },
+                    onTagClick = { clickedTag -> onSelectTag(clickedTag) },
+                    onDelete = { onDeleteTask(task.id) },
+                    onToggleStep = onToggleTaskStep,
+                    onBreakDown = { onRequestBreakdown(task) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.RemindersTabSection(
+    reminders: List<ReminderEntity>,
+    activeReminderCount: Int,
+    notificationsEnabled: Boolean,
+    exactAlarmsEnabled: Boolean,
+    onMarkReminderDone: (String) -> Unit,
+    onSnoozeReminder: (String) -> Unit,
+    onSkipReminder: (String) -> Unit,
+    onDeleteReminder: (String) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenAlarmSettings: () -> Unit
+) {
+    var reminderFilter by remember { mutableStateOf("ACTIVE") } // ACTIVE, DONE
+    val remindersListState = rememberLazyListState()
+    val completedReminderCount = remember(reminders) {
+        reminders.count { it.state == "DONE" || it.state == "SKIPPED" }
+    }
+    val filteredReminders = remember(reminders, reminderFilter) {
+        reminders.filter { rem ->
+            if (reminderFilter == "ACTIVE") {
+                rem.state == "SCHEDULED" || rem.state == "SNOOZED" || rem.state == "MISSED"
+            } else {
+                rem.state == "DONE" || rem.state == "SKIPPED"
+            }
+        }
+    }
+
+    ReminderHealthCard(
+        notificationsEnabled = notificationsEnabled,
+        exactAlarmsEnabled = exactAlarmsEnabled,
+        onRequestNotificationPermission = onRequestNotificationPermission,
+        onOpenAlarmSettings = onOpenAlarmSettings
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = reminderFilter == "ACTIVE",
+            onClick = { reminderFilter = "ACTIVE" },
+            label = { Text("Active ($activeReminderCount)") },
+            modifier = Modifier.testTag("reminder_filter_active")
+        )
+        FilterChip(
+            selected = reminderFilter == "DONE",
+            onClick = { reminderFilter = "DONE" },
+            label = { Text("Completed ($completedReminderCount)") },
+            modifier = Modifier.testTag("reminder_filter_done")
+        )
+    }
+
+    LazyColumn(
+        state = remindersListState,
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(bottom = 84.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (filteredReminders.isEmpty()) {
+            item(key = "reminders_empty_state", contentType = "empty_state") {
+                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (reminderFilter == "DONE") {
+                            "No completed reminders yet. Finished reminders move here automatically with a COMPLETED flag."
+                        } else {
+                            "No active reminders scheduled. Tap + to schedule one with optional recurrence."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            items(
+                items = filteredReminders,
+                key = { it.id },
+                contentType = { "reminder_management_card" }
+            ) { rem ->
+                ReminderManagementCard(
+                    reminder = rem,
+                    onDone = { onMarkReminderDone(rem.id) },
+                    onSnooze = { onSnoozeReminder(rem.id) },
+                    onSkip = { onSkipReminder(rem.id) },
+                    onDelete = { onDeleteReminder(rem.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderHealthCard(
+    notificationsEnabled: Boolean,
+    exactAlarmsEnabled: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onOpenAlarmSettings: () -> Unit
+) {
+    val statusText = remember(notificationsEnabled, exactAlarmsEnabled) {
+        buildString {
+            append(if (notificationsEnabled) "Notifications: Enabled" else "Notifications: Disabled")
+            append(" • ")
+            append(if (exactAlarmsEnabled) "Exact alarms: Active" else "Exact alarms: Inexact fallback")
+            append(". Note: OEM battery savers can delay background alerts.")
+        }
+    }
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (notificationsEnabled && exactAlarmsEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            } else {
+                MaterialTheme.colorScheme.tertiaryContainer
+            }
+        ),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (notificationsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Reminder Health", style = MaterialTheme.typography.titleSmall)
+            }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!notificationsEnabled || !exactAlarmsEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!notificationsEnabled) {
+                        TextButton(onClick = onRequestNotificationPermission) {
+                            Text("Enable Notifications")
+                        }
+                    }
+                    if (!exactAlarmsEnabled) {
+                        TextButton(onClick = onOpenAlarmSettings) {
+                            Text("Allow Exact Alarms")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskBreakdownDialogHost(
+    breakdownDialog: BreakdownDialogState,
+    onUpdateBreakdownStep: (Int, String) -> Unit,
+    onRemoveBreakdownStep: (Int) -> Unit,
+    onSaveBreakdown: () -> Unit,
+    onDismissBreakdown: () -> Unit
+) {
     when (breakdownDialog) {
         BreakdownDialogState.Hidden -> Unit
         is BreakdownDialogState.Loading -> {
@@ -624,7 +819,10 @@ fun TasksRemindersScreen(
                 onDismissRequest = onDismissBreakdown,
                 title = { Text("Breaking down task...") },
                 text = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
                         Text("Asking Gemini for actionable steps for \"${breakdownDialog.task.title}\"")
                     }
@@ -697,6 +895,20 @@ private fun TaskItemCard(
     onToggleStep: (String, Boolean) -> Unit,
     onBreakDown: () -> Unit
 ) {
+    val meta = remember(task.priority, task.status, task.completedAtUtc, task.updatedAtUtc, task.dueAtUtc, task.createdAtUtc, task.followUpTarget) {
+        buildList {
+            add(task.priority)
+            if (task.status == "DONE") {
+                add("Done ${formatShortTime(task.completedAtUtc ?: task.updatedAtUtc)}")
+            } else {
+                task.dueAtUtc?.let { add("Due ${formatShortTime(it)}") }
+                    ?: add(formatShortTime(task.createdAtUtc))
+            }
+            task.followUpTarget?.let { add("Follow-up: $it") }
+        }.joinToString(" • ")
+    }
+    val parsedTags = remember(task.tagsCsv) { task.parsedTags() }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(16.dp)
@@ -750,16 +962,6 @@ private fun TaskItemCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         CategoryBadgePill(category = task.category, color = categoryColor)
-                        val meta = buildList {
-                            add(task.priority)
-                            if (task.status == "DONE") {
-                                add("Done ${formatShortTime(task.completedAtUtc ?: task.updatedAtUtc)}")
-                            } else {
-                                task.dueAtUtc?.let { add("Due ${formatShortTime(it)}") }
-                                    ?: add(formatShortTime(task.createdAtUtc))
-                            }
-                            task.followUpTarget?.let { add("Follow-up: $it") }
-                        }.joinToString(" • ")
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.labelSmall,
@@ -789,7 +991,6 @@ private fun TaskItemCard(
                 }
             }
 
-            val parsedTags = task.parsedTags()
             if (parsedTags.isNotEmpty()) {
                 TaskTagsStrip(
                     tags = parsedTags,
@@ -847,6 +1048,11 @@ private fun ReminderManagementCard(
     onSkip: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val subtitleText = remember(reminder.triggerAtUtc, reminder.state, reminder.recurrenceFreq) {
+        val rec = if (reminder.recurrenceFreq != "NONE") " • ${reminder.recurrenceFreq}" else ""
+        "${formatShortTime(reminder.triggerAtUtc)} • ${reminder.state}$rec"
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(16.dp)
@@ -886,9 +1092,8 @@ private fun ReminderManagementCard(
                             }
                         }
                     }
-                    val rec = if (reminder.recurrenceFreq != "NONE") " • ${reminder.recurrenceFreq}" else ""
                     Text(
-                        text = "${formatShortTime(reminder.triggerAtUtc)} • ${reminder.state}$rec",
+                        text = subtitleText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -929,7 +1134,25 @@ private fun AddTaskDialog(
     var topThree by remember { mutableStateOf(false) }
     var dueOffsetMinutes by remember { mutableStateOf<Int?>(null) }
 
-    val availableCategories = if (categories.isEmpty()) DefaultTaskCategories.presets else categories
+    val availableCategories = remember(categories) {
+        if (categories.isEmpty()) DefaultTaskCategories.presets else categories
+    }
+    val categoryRowState = rememberLazyListState()
+    val tagsRowState = rememberLazyListState()
+    val timerRowState = rememberLazyListState()
+    val priorityRowState = rememberLazyListState()
+
+    val timerOptions = remember {
+        listOf(
+            null to "No timer",
+            1 to "1m",
+            5 to "5m",
+            15 to "15m",
+            60 to "1h",
+            180 to "3h"
+        )
+    }
+    val priorityOptions = remember { listOf("LOW", "NORMAL", "HIGH", "URGENT") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -951,11 +1174,15 @@ private fun AddTaskDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Category", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = categoryRowState,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    availableCategories.forEach { cat ->
+                    items(
+                        items = availableCategories,
+                        key = { it.id },
+                        contentType = { "dialog_category_chip" }
+                    ) { cat ->
                         val selected = category.equals(cat.name, ignoreCase = true)
                         FilterChip(
                             selected = selected,
@@ -982,12 +1209,19 @@ private fun AddTaskDialog(
                     modifier = Modifier.fillMaxWidth().testTag("dialog_task_tags")
                 )
                 if (existingTags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    val currentList = remember(tagsInput) {
+                        tagsInput.split(",").map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }
+                    }
+                    val visibleTags = remember(existingTags) { existingTags.take(10) }
+                    LazyRow(
+                        state = tagsRowState,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val currentList = tagsInput.split(",").map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }
-                        existingTags.take(10).forEach { tagEntity ->
+                        items(
+                            items = visibleTags,
+                            key = { it.id },
+                            contentType = { "dialog_tag_chip" }
+                        ) { tagEntity ->
                             val active = currentList.any { it.equals(tagEntity.name, ignoreCase = true) }
                             FilterChip(
                                 selected = active,
@@ -1012,18 +1246,15 @@ private fun AddTaskDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Auto-Remind & Finish Timer", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = timerRowState,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(
-                        null to "No timer",
-                        1 to "1m",
-                        5 to "5m",
-                        15 to "15m",
-                        60 to "1h",
-                        180 to "3h"
-                    ).forEach { (mins, label) ->
+                    items(
+                        items = timerOptions,
+                        key = { it.first ?: -1 },
+                        contentType = { "dialog_timer_chip" }
+                    ) { (mins, label) ->
                         FilterChip(
                             selected = dueOffsetMinutes == mins,
                             onClick = { dueOffsetMinutes = mins },
@@ -1031,11 +1262,15 @@ private fun AddTaskDialog(
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = priorityRowState,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("LOW", "NORMAL", "HIGH", "URGENT").forEach { p ->
+                    items(
+                        items = priorityOptions,
+                        key = { it },
+                        contentType = { "dialog_priority_chip" }
+                    ) { p ->
                         FilterChip(
                             selected = priority == p,
                             onClick = { priority = p },
@@ -1076,6 +1311,21 @@ private fun AddReminderDialog(
     var recurrenceFreq by remember { mutableStateOf("NONE") }
     var priority by remember { mutableStateOf("NORMAL") }
 
+    val whenRowState = rememberLazyListState()
+    val whenOptions = remember {
+        listOf(
+            1 to "1m",
+            5 to "5m",
+            15 to "15m",
+            60 to "1h",
+            180 to "3h",
+            1440 to "Tomorrow"
+        )
+    }
+    val repeatOptions = remember {
+        listOf("NONE" to "Once", "DAILY" to "Daily", "WEEKLY" to "Weekly")
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Schedule Reminder") },
@@ -1089,18 +1339,15 @@ private fun AddReminderDialog(
                     modifier = Modifier.fillMaxWidth().testTag("dialog_reminder_title")
                 )
                 Text("When", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = whenRowState,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(
-                        1 to "1m",
-                        5 to "5m",
-                        15 to "15m",
-                        60 to "1h",
-                        180 to "3h",
-                        1440 to "Tomorrow"
-                    ).forEach { (mins, label) ->
+                    items(
+                        items = whenOptions,
+                        key = { it.first },
+                        contentType = { "rem_when_chip" }
+                    ) { (mins, label) ->
                         FilterChip(
                             selected = offsetMinutes == mins,
                             onClick = { offsetMinutes = mins },
@@ -1110,7 +1357,7 @@ private fun AddReminderDialog(
                 }
                 Text("Repeat", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("NONE" to "Once", "DAILY" to "Daily", "WEEKLY" to "Weekly").forEach { (code, label) ->
+                    repeatOptions.forEach { (code, label) ->
                         FilterChip(
                             selected = recurrenceFreq == code,
                             onClick = { recurrenceFreq = code },

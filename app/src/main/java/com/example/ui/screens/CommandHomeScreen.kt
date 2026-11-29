@@ -204,10 +204,7 @@ fun CommandHomeScreen(
     onCancelVoiceCommand: () -> Unit = {}
 ) {
     var showTextComposer by remember { mutableStateOf(false) }
-    var elapsedSeconds by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
-    val capabilitiesRowState = rememberLazyListState()
-    val startersRowState = rememberLazyListState()
     val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val isLiveActive = liveState.connectionState == GeminiLiveConnectionState.LIVE ||
@@ -215,17 +212,6 @@ fun CommandHomeScreen(
         liveState.connectionState == GeminiLiveConnectionState.CONNECTING
 
     val displayedReceipts = remember(recentReceipts) { recentReceipts.take(4) }
-
-    LaunchedEffect(liveState.connectionState, liveState.sessionStartedAtUtc) {
-        if (liveState.connectionState == GeminiLiveConnectionState.LIVE && liveState.sessionStartedAtUtc > 0L) {
-            while (true) {
-                elapsedSeconds = ((System.currentTimeMillis() - liveState.sessionStartedAtUtc) / 1000L).coerceAtLeast(0L)
-                delay(1_000L)
-            }
-        } else if (liveState.connectionState == GeminiLiveConnectionState.IDLE) {
-            elapsedSeconds = 0L
-        }
-    }
 
     LaunchedEffect(liveState.transcripts.size) {
         if (liveState.transcripts.isNotEmpty() && !listState.isScrollInProgress) {
@@ -242,12 +228,11 @@ fun CommandHomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
         ) {
-            // Top Google Account & Live Status Strip
+            // Top Google Account & Live Status Strip (1s live session timer isolated inside)
             GoogleLiveStatusBar(
                 authState = authState,
                 isSigningIn = isSigningIn,
                 liveState = liveState,
-                elapsedSeconds = elapsedSeconds,
                 isOnline = isOnline,
                 activeAiEngineLabel = activeAiEngineLabel,
                 onSignInGoogle = onSignInGoogle,
@@ -261,7 +246,6 @@ fun CommandHomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // State-Driven Interactive Talk Stage (Idle / Listening / Processing)
                 item(key = "gemini_live_stage", contentType = "live_stage") {
                     InteractiveVoiceAssistantStage(
                         liveState = liveState,
@@ -279,7 +263,6 @@ fun CommandHomeScreen(
                     )
                 }
 
-                // Beginner-Friendly 2x2 Quick Action Cards (Web Search, Image Studio, Tasks & Reminders, AI Memory)
                 item(key = "beginner_quick_actions", contentType = "quick_actions_grid") {
                     BeginnerQuickActionsGrid(
                         activeTaskAndReminderCount = activityMonitor.activeItems.size,
@@ -292,7 +275,6 @@ fun CommandHomeScreen(
                     )
                 }
 
-                // Real-Time App-Wide Activity Monitor, Countdowns & Completed Flags
                 item(key = "live_activity_monitor", contentType = "activity_monitor_card") {
                     LiveActivityMonitorCard(
                         monitorState = activityMonitor,
@@ -305,122 +287,26 @@ fun CommandHomeScreen(
                     )
                 }
 
-                // Adaptive Memory & AI Capabilities Quick Strip
                 item(key = "ai_capabilities_strip", contentType = "capabilities_strip") {
-                    LazyRow(
-                        state = capabilitiesRowState,
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        item(key = "cap_memory_pill", contentType = "capability_chip") {
-                            AssistChip(
-                                onClick = onOpenAiMemory,
-                                label = {
-                                    Text(
-                                        if (isLearningNow) {
-                                            "Learning from chat..."
-                                        } else {
-                                            "Self-Learning • $learnedMemoryCount insight${if (learnedMemoryCount == 1) "" else "s"}"
-                                        },
-                                        maxLines = 1
-                                    )
-                                },
-                                leadingIcon = {
-                                    if (isLearningNow) {
-                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(
-                                            Icons.Rounded.Psychology,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.testTag("home_memory_pill")
-                            )
-                        }
-                        item(key = "cap_web_search_chip", contentType = "capability_chip") {
-                            AssistChip(
-                                onClick = onOpenWebSearch,
-                                label = { Text("Google Search", maxLines = 1) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.TravelExplore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                modifier = Modifier.testTag("home_web_search_chip")
-                            )
-                        }
-                        item(key = "cap_image_studio_chip", contentType = "capability_chip") {
-                            AssistChip(
-                                onClick = onOpenImageStudio,
-                                label = { Text("Image Studio", maxLines = 1) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.AutoFixHigh,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                },
-                                modifier = Modifier.testTag("home_image_studio_chip")
-                            )
-                        }
-                    }
+                    AiCapabilitiesQuickStrip(
+                        isLearningNow = isLearningNow,
+                        learnedMemoryCount = learnedMemoryCount,
+                        onOpenAiMemory = onOpenAiMemory,
+                        onOpenWebSearch = onOpenWebSearch,
+                        onOpenImageStudio = onOpenImageStudio
+                    )
                 }
 
-                // Live Error Card
                 if (liveState.errorMessage != null) {
                     item(key = "live_error_card", contentType = "error_card") {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Rounded.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Gemini Live paused",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                                Text(
-                                    text = liveState.errorMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = onStartGeminiLive) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Reconnect Live")
-                                    }
-                                    OutlinedButton(onClick = { showTextComposer = true }) {
-                                        Text("Use Text")
-                                    }
-                                }
-                            }
-                        }
+                        LiveErrorCard(
+                            errorMessage = liveState.errorMessage,
+                            onReconnectLive = onStartGeminiLive,
+                            onUseText = { showTextComposer = true }
+                        )
                     }
                 }
 
-                // Live Conversation Transcript & Executed Tool Receipts
                 if (liveState.transcripts.isNotEmpty()) {
                     item(key = "live_transcript_header", contentType = "section_header") {
                         Text(
@@ -440,47 +326,17 @@ fun CommandHomeScreen(
                         )
                     }
                 } else if (!isLiveActive && stage is CommandStage.Idle) {
-                    // Quick Voice / Tap Starter Prompts
                     item(key = "live_starters", contentType = "starter_prompts") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Try asking MAX Live",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            LazyRow(
-                                state = startersRowState,
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = liveStarterPrompts,
-                                    key = { idx, _ -> "starter_$idx" },
-                                    contentType = { _, _ -> "starter_prompt_chip" }
-                                ) { idx, prompt ->
-                                    AssistChip(
-                                        onClick = {
-                                            showTextComposer = true
-                                            onInputChange(prompt)
-                                            onSubmitCommand(prompt)
-                                        },
-                                        label = { Text(prompt, maxLines = 1) },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("sample_command_chip_$idx")
-                                    )
-                                }
+                        LiveStarterPromptsRow(
+                            onSelectPrompt = { prompt ->
+                                showTextComposer = true
+                                onInputChange(prompt)
+                                onSubmitCommand(prompt)
                             }
-                        }
+                        )
                     }
                 }
 
-                // Structured Text/Voice Command Stage (Listening / Preview / Processing / Result / Error)
                 if (stage !is CommandStage.Idle) {
                     item(key = "structured_stage_panel", contentType = "command_stage_panel") {
                         StructuredCommandStagePanel(
@@ -502,7 +358,6 @@ fun CommandHomeScreen(
                     }
                 }
 
-                // Recent Action Receipts Strip (when idle & user has history)
                 if (!isLiveActive && displayedReceipts.isNotEmpty()) {
                     item(key = "recent_actions_header", contentType = "section_header") {
                         Text(
@@ -525,61 +380,16 @@ fun CommandHomeScreen(
                 }
             }
 
-            // Expandable Text Input Bar — positioned cleanly above the keyboard with proper top label spacing
             val isComposerVisible = showTextComposer || stage is CommandStage.NeedsClarification
             AnimatedVisibility(visible = isComposerVisible) {
-                Surface(
-                    tonalElevation = 3.dp,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = onInputChange,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("command_text_input"),
-                            label = {
-                                Text(
-                                    if (liveState.connectionState == GeminiLiveConnectionState.LIVE) {
-                                        "Message Gemini Live"
-                                    } else {
-                                        "Ask or command MAX"
-                                    }
-                                )
-                            },
-                            placeholder = {
-                                Text("Add task, set reminder, log expense, search...")
-                            },
-                            minLines = 1,
-                            maxLines = 3,
-                            shape = RoundedCornerShape(16.dp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { onSubmitCommand(inputText) })
-                        )
-                        FilledIconButton(
-                            onClick = { onSubmitCommand(inputText) },
-                            enabled = inputText.isNotBlank(),
-                            modifier = Modifier
-                                .size(50.dp)
-                                .testTag("command_send_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send command")
-                        }
-                    }
-                }
+                ExpandableCommandTextComposer(
+                    inputText = inputText,
+                    isLiveConnected = liveState.connectionState == GeminiLiveConnectionState.LIVE,
+                    onInputChange = onInputChange,
+                    onSubmitCommand = onSubmitCommand
+                )
             }
 
-            // Hide bottom voice dock while typing with keyboard active so input field + floating label sit flush above IME
             AnimatedVisibility(visible = !(isKeyboardOpen && isComposerVisible)) {
                 GeminiLiveControlDock(
                     connectionState = liveState.connectionState,
@@ -600,16 +410,247 @@ fun CommandHomeScreen(
 }
 
 @Composable
+private fun AiCapabilitiesQuickStrip(
+    isLearningNow: Boolean,
+    learnedMemoryCount: Int,
+    onOpenAiMemory: () -> Unit,
+    onOpenWebSearch: () -> Unit,
+    onOpenImageStudio: () -> Unit
+) {
+    val capabilitiesRowState = rememberLazyListState()
+    LazyRow(
+        state = capabilitiesRowState,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item(key = "cap_memory_pill", contentType = "capability_chip") {
+            AssistChip(
+                onClick = onOpenAiMemory,
+                label = {
+                    Text(
+                        if (isLearningNow) {
+                            "Learning from chat..."
+                        } else {
+                            "Self-Learning • $learnedMemoryCount insight${if (learnedMemoryCount == 1) "" else "s"}"
+                        },
+                        maxLines = 1
+                    )
+                },
+                leadingIcon = {
+                    if (isLearningNow) {
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            Icons.Rounded.Psychology,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                },
+                modifier = Modifier.testTag("home_memory_pill")
+            )
+        }
+        item(key = "cap_web_search_chip", contentType = "capability_chip") {
+            AssistChip(
+                onClick = onOpenWebSearch,
+                label = { Text("Google Search", maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.TravelExplore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                modifier = Modifier.testTag("home_web_search_chip")
+            )
+        }
+        item(key = "cap_image_studio_chip", contentType = "capability_chip") {
+            AssistChip(
+                onClick = onOpenImageStudio,
+                label = { Text("Image Studio", maxLines = 1) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.AutoFixHigh,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                modifier = Modifier.testTag("home_image_studio_chip")
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveErrorCard(
+    errorMessage: String,
+    onReconnectLive: () -> Unit,
+    onUseText: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Gemini Live paused",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onReconnectLive) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reconnect Live")
+                }
+                OutlinedButton(onClick = onUseText) {
+                    Text("Use Text")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveStarterPromptsRow(
+    onSelectPrompt: (String) -> Unit
+) {
+    val startersRowState = rememberLazyListState()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Try asking MAX Live",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(
+            state = startersRowState,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(
+                items = liveStarterPrompts,
+                key = { idx, _ -> "starter_$idx" },
+                contentType = { _, _ -> "starter_prompt_chip" }
+            ) { idx, prompt ->
+                AssistChip(
+                    onClick = { onSelectPrompt(prompt) },
+                    label = { Text(prompt, maxLines = 1) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag("sample_command_chip_$idx")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableCommandTextComposer(
+    inputText: String,
+    isLiveConnected: Boolean,
+    onInputChange: (String) -> Unit,
+    onSubmitCommand: (String) -> Unit
+) {
+    Surface(
+        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = onInputChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("command_text_input"),
+                label = {
+                    Text(
+                        if (isLiveConnected) {
+                            "Message Gemini Live"
+                        } else {
+                            "Ask or command MAX"
+                        }
+                    )
+                },
+                placeholder = {
+                    Text("Add task, set reminder, log expense, search...")
+                },
+                minLines = 1,
+                maxLines = 3,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onSubmitCommand(inputText) })
+            )
+            FilledIconButton(
+                onClick = { onSubmitCommand(inputText) },
+                enabled = inputText.isNotBlank(),
+                modifier = Modifier
+                    .size(50.dp)
+                    .testTag("command_send_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send command")
+            }
+        }
+    }
+}
+
+@Composable
 private fun GoogleLiveStatusBar(
     authState: AuthUiState,
     isSigningIn: Boolean,
     liveState: GeminiLiveUiState,
-    elapsedSeconds: Long,
     isOnline: Boolean,
     activeAiEngineLabel: String,
     onSignInGoogle: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(liveState.connectionState, liveState.sessionStartedAtUtc) {
+        if (liveState.connectionState == GeminiLiveConnectionState.LIVE && liveState.sessionStartedAtUtc > 0L) {
+            while (true) {
+                elapsedSeconds = ((System.currentTimeMillis() - liveState.sessionStartedAtUtc) / 1000L).coerceAtLeast(0L)
+                delay(1_000L)
+            }
+        } else if (liveState.connectionState == GeminiLiveConnectionState.IDLE) {
+            elapsedSeconds = 0L
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1390,9 +1431,7 @@ private fun LiveActivityMonitorCard(
     onDismissCompleted: (String) -> Unit,
     onOpenTasks: () -> Unit
 ) {
-    val dotAlpha = if (monitorState.isEnabled) 1f else 0.4f
     val completedGreen = Color(0xFF10B981)
-    var showAllActive by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1415,156 +1454,206 @@ private fun LiveActivityMonitorCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (monitorState.isEnabled) {
-                                    completedGreen.copy(alpha = dotAlpha)
-                                } else {
-                                    MaterialTheme.colorScheme.outline
-                                }
-                            )
-                    )
-                    Column {
-                        Text(
-                            text = "Activity Monitor",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (monitorState.isEnabled) {
-                                "Watching ${monitorState.activeItems.size} active • reminds continuously until you confirm completion"
-                            } else {
-                                "Monitoring paused"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onSpeakBriefing,
-                    modifier = Modifier.testTag("monitor_speak_briefing_button")
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = "Speak live activity briefing",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Switch(
-                    checked = monitorState.isEnabled,
-                    onCheckedChange = onToggleMonitoring,
-                    modifier = Modifier.testTag("monitor_enable_switch")
+            ActivityMonitorHeaderRow(
+                isEnabled = monitorState.isEnabled,
+                activeCount = monitorState.activeItems.size,
+                accentGreen = completedGreen,
+                onSpeakBriefing = onSpeakBriefing,
+                onToggleMonitoring = onToggleMonitoring
+            )
+
+            if (monitorState.activeItems.isEmpty()) {
+                ActivityMonitorEmptyState(
+                    accentGreen = completedGreen,
+                    onOpenTasks = onOpenTasks
+                )
+            } else {
+                ActivityMonitorActiveSection(
+                    activeItems = monitorState.activeItems,
+                    onFinishNow = onFinishNow,
+                    onOpenTasks = onOpenTasks
                 )
             }
 
-            // Active Monitored Activities list
-            if (monitorState.activeItems.isEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+            if (monitorState.recentlyCompleted.isNotEmpty()) {
+                ActivityMonitorCompletedSection(
+                    recentlyCompleted = monitorState.recentlyCompleted,
+                    accentGreen = completedGreen,
+                    onUndo = onUndo,
+                    onDismissCompleted = onDismissCompleted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityMonitorHeaderRow(
+    isEnabled: Boolean,
+    activeCount: Int,
+    accentGreen: Color,
+    onSpeakBriefing: () -> Unit,
+    onToggleMonitoring: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isEnabled) accentGreen else MaterialTheme.colorScheme.outline
+                    )
+            )
+            Column {
+                Text(
+                    text = "Activity Monitor",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (isEnabled) {
+                        "Watching $activeCount active • reminds continuously until you confirm completion"
+                    } else {
+                        "Monitoring paused"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        IconButton(
+            onClick = onSpeakBriefing,
+            modifier = Modifier.testTag("monitor_speak_briefing_button")
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.VolumeUp,
+                contentDescription = "Speak live activity briefing",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Switch(
+            checked = isEnabled,
+            onCheckedChange = onToggleMonitoring,
+            modifier = Modifier.testTag("monitor_enable_switch")
+        )
+    }
+}
+
+@Composable
+private fun ActivityMonitorEmptyState(
+    accentGreen: Color,
+    onOpenTasks: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    Icons.Rounded.DoneAll,
+                    contentDescription = null,
+                    tint = accentGreen,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "All clear! No pending tasks, reminders, or timers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onOpenTasks) {
+                Text("Add")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityMonitorActiveSection(
+    activeItems: List<MonitoredActivityItem>,
+    onFinishNow: (MonitoredActivityItem) -> Unit,
+    onOpenTasks: () -> Unit
+) {
+    var showAllActive by remember { mutableStateOf(false) }
+    val displayed = remember(activeItems, showAllActive) {
+        if (showAllActive) activeItems else activeItems.take(4)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        displayed.forEach { item ->
+            androidx.compose.runtime.key(item.id) {
+                MonitoredActivityRow(
+                    item = item,
+                    onFinishNow = { onFinishNow(item) }
+                )
+            }
+        }
+        if (activeItems.size > 4) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = { showAllActive = !showAllActive },
+                    modifier = Modifier.testTag("monitor_toggle_expand_button")
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                Icons.Rounded.DoneAll,
-                                contentDescription = null,
-                                tint = completedGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "All clear! No pending tasks, reminders, or timers.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = onOpenTasks) {
-                            Text("Add")
-                        }
-                    }
+                    Text(
+                        if (showAllActive) "Show less" else "Expand all ${activeItems.size} active items"
+                    )
                 }
-            } else {
-                val displayed = remember(monitorState.activeItems, showAllActive) {
-                    if (showAllActive) monitorState.activeItems else monitorState.activeItems.take(4)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    displayed.forEach { item ->
-                        androidx.compose.runtime.key(item.id) {
-                            MonitoredActivityRow(
-                                item = item,
-                                onFinishNow = { onFinishNow(item) }
-                            )
-                        }
-                    }
-                    if (monitorState.activeItems.size > 4) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(
-                                onClick = { showAllActive = !showAllActive },
-                                modifier = Modifier.testTag("monitor_toggle_expand_button")
-                            ) {
-                                Text(
-                                    if (showAllActive) "Show less" else "Expand all ${monitorState.activeItems.size} active items"
-                                )
-                            }
-                            TextButton(onClick = onOpenTasks) {
-                                Text("Open Tasks")
-                            }
-                        }
-                    }
+                TextButton(onClick = onOpenTasks) {
+                    Text("Open Tasks")
                 }
             }
+        }
+    }
+}
 
-            // Recently Finished & Flagged COMPLETED Banner Stack
-            if (monitorState.recentlyCompleted.isNotEmpty()) {
-                val displayedCompleted = remember(monitorState.recentlyCompleted) {
-                    monitorState.recentlyCompleted.take(3)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Finished & Flagged Completed",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = completedGreen,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    displayedCompleted.forEach { notice ->
-                        androidx.compose.runtime.key(notice.id) {
-                            CompletedActivityRow(
-                                notice = notice,
-                                accentGreen = completedGreen,
-                                onUndo = notice.undoOperationId?.let { opId -> { onUndo(opId) } },
-                                onDismiss = { onDismissCompleted(notice.id) }
-                            )
-                        }
-                    }
-                }
+@Composable
+private fun ActivityMonitorCompletedSection(
+    recentlyCompleted: List<CompletedActivityNotice>,
+    accentGreen: Color,
+    onUndo: (String) -> Unit,
+    onDismissCompleted: (String) -> Unit
+) {
+    val displayedCompleted = remember(recentlyCompleted) {
+        recentlyCompleted.take(3)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Finished & Flagged Completed",
+            style = MaterialTheme.typography.labelMedium,
+            color = accentGreen,
+            fontWeight = FontWeight.SemiBold
+        )
+        displayedCompleted.forEach { notice ->
+            androidx.compose.runtime.key(notice.id) {
+                CompletedActivityRow(
+                    notice = notice,
+                    accentGreen = accentGreen,
+                    onUndo = notice.undoOperationId?.let { opId -> { onUndo(opId) } },
+                    onDismiss = { onDismissCompleted(notice.id) }
+                )
             }
         }
     }
