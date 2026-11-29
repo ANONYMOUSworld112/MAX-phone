@@ -58,13 +58,39 @@ class SpeechAndTtsController(private val context: Context) {
     private val bargeInRunning = AtomicBoolean(false)
     private var bargeInThread: Thread? = null
 
+    @Volatile
+    private var lastTtsFinishedAtUtc: Long = 0L
+    private var lastRmsEmitUtc: Long = 0L
+    private var lastEmittedRms: Float = 0f
+
     private val _speechState = MutableStateFlow(SpeechState())
     val speechState: StateFlow<SpeechState> = _speechState.asStateFlow()
+
+    fun isTtsAudioStillActive(): Boolean {
+        val speakingFlag = _speechState.value.isSpeaking
+        val engineSpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+        return speakingFlag || engineSpeaking
+    }
+
+    fun millisSinceLastTtsEnded(): Long {
+        if (isTtsAudioStillActive()) return 0L
+        val endedAt = lastTtsFinishedAtUtc
+        if (endedAt <= 0L) return Long.MAX_VALUE
+        return (System.currentTimeMillis() - endedAt).coerceAtLeast(0L)
+    }
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             ttsReady = (status == TextToSpeech.SUCCESS)
             if (ttsReady) {
+                runCatching {
+                    tts?.setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                }
                 runCatching {
                     val res = tts?.setLanguage(Locale.forLanguageTag("en-IN"))
                     if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -107,19 +133,25 @@ class SpeechAndTtsController(private val context: Context) {
         onError: (errorCode: Int, message: String) -> Unit = { _, _ -> },
         onEnded: () -> Unit = {}
     ) {
+        val wasSpeaking = isTtsAudioStillActive()
         stopSpeaking() // Barge-in cancels any spoken TTS immediately
         stopBargeInMonitor()
 
         val sessionToken = listenGeneration.incrementAndGet()
-        runOnMain {
-            if (sessionToken != listenGeneration.get()) return@runOnMain
+        val launchRecognizer = Runnable {
+            if (sessionToken != listenGeneration.get()) return@Runnable
+            if (isTtsAudioStillActive()) {
+                // Double safety: never open recognizer while TTS engine still holds speaker output
+                runCatching { tts?.stop() }
+                lastTtsFinishedAtUtc = System.currentTimeMillis()
+            }
 
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 val msg = "Speech recognition service is unavailable on this device. You can type your command instead."
                 _speechState.value = SpeechState(isListening = false, errorMessage = msg)
                 onError(SpeechRecognizer.ERROR_CLIENT, msg)
                 onEnded()
-                return@runOnMain
+                return@Runnable
             }
 
             destroyRecognizerOnMain()
@@ -133,7 +165,7 @@ class SpeechAndTtsController(private val context: Context) {
                 _speechState.value = SpeechState(isListening = false, errorMessage = msg)
                 onError(SpeechRecognizer.ERROR_CLIENT, msg)
                 onEnded()
-                return@runOnMain
+                return@Runnable
             }
 
             speechRecognizer = recognizer
@@ -157,8 +189,13 @@ class SpeechAndTtsController(private val context: Context) {
 
                 override fun onRmsChanged(rmsdB: Float) {
                     if (sessionToken != listenGeneration.get()) return
+                    val now = System.currentTimeMillis()
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    _speechState.value = _speechState.value.copy(rmsLevel = normalized)
+                    if (now - lastRmsEmitUtc >= 100L && kotlin.math.abs(normalized - lastEmittedRms) >= 0.08f) {
+                        lastRmsEmitUtc = now
+                        lastEmittedRms = normalized
+                        _speechState.value = _speechState.value.copy(rmsLevel = normalized)
+                    }
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -170,9 +207,9 @@ class SpeechAndTtsController(private val context: Context) {
 
                 override fun onError(error: Int) {
                     if (sessionToken != listenGeneration.get()) return
-                    // If partial speech was already captured right before timeout/no-match, salvage it cleanly!
                     if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
-                        latestPartial.length >= 2
+                        latestPartial.length >= 2 &&
+                        !isTtsAudioStillActive()
                     ) {
                         val salvaged = latestPartial.trim()
                         _speechState.value = SpeechState(isListening = false, partialTranscript = salvaged)
@@ -199,6 +236,11 @@ class SpeechAndTtsController(private val context: Context) {
 
                 override fun onResults(results: Bundle?) {
                     if (sessionToken != listenGeneration.get()) return
+                    if (isTtsAudioStillActive()) {
+                        destroyRecognizerOnMain()
+                        finishOnce()
+                        return
+                    }
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val best = matches?.firstOrNull()?.trim().orEmpty().ifBlank { latestPartial.trim() }
                     _speechState.value = SpeechState(isListening = false, partialTranscript = best)
@@ -213,6 +255,7 @@ class SpeechAndTtsController(private val context: Context) {
 
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (sessionToken != listenGeneration.get()) return
+                    if (isTtsAudioStillActive()) return
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim().orEmpty()
                     if (partial.isNotBlank()) {
@@ -245,6 +288,13 @@ class SpeechAndTtsController(private val context: Context) {
                 onError(SpeechRecognizer.ERROR_CLIENT, msg)
                 finishOnce()
             }
+        }
+
+        if (wasSpeaking) {
+            // Wait for hardware speaker buffer to drain after stopping TTS
+            mainHandler.postDelayed(launchRecognizer, 380L)
+        } else {
+            runOnMain { launchRecognizer.run() }
         }
     }
 
@@ -282,7 +332,9 @@ class SpeechAndTtsController(private val context: Context) {
         activeUtteranceFired.set(false)
 
         val wordCount = clean.split(Regex("\\s+")).size
-        val watchdogMs = (wordCount * 460L + 3_000L).coerceIn(3_800L, 30_000L)
+        val startedAt = System.currentTimeMillis()
+        val initialWatchdogMs = (wordCount * 620L + 4_500L).coerceIn(5_000L, 45_000L)
+        val hardCapMs = 65_000L
 
         if (ttsReady && tts != null) {
             _speechState.value = _speechState.value.copy(isSpeaking = true, spokenText = clean)
@@ -293,9 +345,20 @@ class SpeechAndTtsController(private val context: Context) {
             if (res != TextToSpeech.SUCCESS) {
                 completeUtterance(utteranceId)
             } else {
-                val watchdog = Runnable { completeUtterance(utteranceId) }
+                lateinit var watchdog: Runnable
+                watchdog = Runnable {
+                    if (activeUtteranceId != utteranceId || activeUtteranceFired.get()) return@Runnable
+                    val stillSpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+                    val elapsed = System.currentTimeMillis() - startedAt
+                    if (stillSpeaking && elapsed < hardCapMs) {
+                        // Never cut off TTS early and open the mic while audio is still playing!
+                        mainHandler.postDelayed(watchdog, 1_500L)
+                    } else {
+                        completeUtterance(utteranceId)
+                    }
+                }
                 ttsWatchdogRunnable = watchdog
-                mainHandler.postDelayed(watchdog, watchdogMs)
+                mainHandler.postDelayed(watchdog, initialWatchdogMs)
             }
         } else {
             // Even if device TTS is unavailable, briefly display spoken text and advance so Live mode never hangs.
@@ -313,6 +376,7 @@ class SpeechAndTtsController(private val context: Context) {
         }
         if (!activeUtteranceFired.compareAndSet(false, true)) return
         cancelTtsWatchdog()
+        lastTtsFinishedAtUtc = System.currentTimeMillis()
         val callback = activeUtteranceCallback
         activeUtteranceCallback = null
         activeUtteranceId = null
@@ -326,11 +390,15 @@ class SpeechAndTtsController(private val context: Context) {
     }
 
     fun stopSpeaking() {
+        val wasSpeaking = isTtsAudioStillActive()
         cancelTtsWatchdog()
         activeUtteranceId = null
         activeUtteranceCallback = null
         activeUtteranceFired.set(true)
         runCatching { tts?.stop() }
+        if (wasSpeaking) {
+            lastTtsFinishedAtUtc = System.currentTimeMillis()
+        }
         _speechState.value = _speechState.value.copy(isSpeaking = false, spokenText = "")
     }
 

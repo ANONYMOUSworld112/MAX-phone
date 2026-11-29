@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -97,10 +98,11 @@ fun TodayScreen(
     onNavigateToTasks: () -> Unit,
     onNavigateToHistory: () -> Unit = onNavigateToTasks
 ) {
-    val now = System.currentTimeMillis()
+    val now = remember(tasks, reminders, expenses) { System.currentTimeMillis() }
+    val listState = rememberLazyListState()
     var showDigestTimePicker by remember { mutableStateOf(false) }
 
-    val dailyDigestSummary = remember(tasks, expenses) {
+    val dailyDigestSummary = remember(tasks, expenses, now) {
         ReminderScheduler.compileDailyDigest(tasks = tasks, expenses = expenses, nowUtc = now)
     }
 
@@ -112,18 +114,32 @@ fun TodayScreen(
         else tasks.filter { it.category.equals(selectedCategory, ignoreCase = true) }
     }
 
-    val openTasks = scopedTasks.filter { it.status != "DONE" && it.status != "ARCHIVED" }
-    val doneTasks = scopedTasks.filter { it.status == "DONE" }
-    val doneTodayTasks = remember(doneTasks) {
+    val openTasks = remember(scopedTasks) {
+        scopedTasks.filter { it.status != "DONE" && it.status != "ARCHIVED" }
+    }
+    val doneTasks = remember(scopedTasks) {
+        scopedTasks.filter { it.status == "DONE" }
+    }
+    val doneTodayTasks = remember(doneTasks, now) {
         doneTasks
             .filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
             .sortedByDescending { it.timelineTimestampUtc() }
     }
-    val topThree = openTasks.filter { it.topThree }.take(3)
-    val followUps = openTasks.filter { !it.followUpTarget.isNullOrBlank() }
-    val activeReminders = reminders.filter { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+    val displayedDoneToday = remember(doneTodayTasks) { doneTodayTasks.take(10) }
+    val topThree = remember(openTasks) { openTasks.filter { it.topThree }.take(3) }
+    val followUps = remember(openTasks) { openTasks.filter { !it.followUpTarget.isNullOrBlank() } }
+    val otherOpen = remember(openTasks, topThree, followUps) {
+        openTasks.filterNot { t -> topThree.any { it.id == t.id } || followUps.any { it.id == t.id } }
+    }
+    val displayedOtherOpen = remember(otherOpen) { otherOpen.take(8) }
+    val activeReminders = remember(reminders) {
+        reminders.filter { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+    }
+    val displayedReminders = remember(activeReminders) { activeReminders.take(6) }
     val totalCommitments = (scopedTasks.size + reminders.size).coerceAtLeast(0)
-    val completedCommitments = doneTasks.size + reminders.count { it.state == "DONE" }
+    val completedCommitments = remember(doneTasks.size, reminders) {
+        doneTasks.size + reminders.count { it.state == "DONE" }
+    }
     val completionRatio = if (totalCommitments > 0) {
         completedCommitments.toFloat() / totalCommitments.toFloat()
     } else 0f
@@ -145,6 +161,7 @@ fun TodayScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
@@ -152,7 +169,7 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Daily Summary Header & Weekly Review
-            item(key = "daily_brief_card") {
+            item(key = "daily_brief_card", contentType = "overview_header") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     shape = RoundedCornerShape(22.dp)
@@ -220,7 +237,7 @@ fun TodayScreen(
             }
 
             // Daily Digest Card (Completed Tasks + Logged Expenses Summary & Preferred Schedule)
-            item(key = "today_daily_digest_card") {
+            item(key = "today_daily_digest_card", contentType = "daily_digest_card") {
                 val digestTimeLabel = formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -383,7 +400,7 @@ fun TodayScreen(
             }
 
             // Category Filter Bar for Today
-            item(key = "today_category_filter_row") {
+            item(key = "today_category_filter_row", contentType = "category_filter_row") {
                 CategoryFilterRow(
                     categories = categories,
                     selectedCategory = selectedCategory,
@@ -395,7 +412,7 @@ fun TodayScreen(
             }
 
             // Live Activity Monitor Strip
-            item(key = "today_activity_monitor_strip") {
+            item(key = "today_activity_monitor_strip", contentType = "monitor_strip") {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(16.dp),
@@ -437,7 +454,7 @@ fun TodayScreen(
             }
 
             // Daily Top Three
-            item(key = "top_three_header") {
+            item(key = "top_three_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -455,7 +472,7 @@ fun TodayScreen(
             }
 
             if (topThree.isEmpty()) {
-                item(key = "top_three_empty") {
+                item(key = "top_three_empty", contentType = "empty_state") {
                     OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -486,7 +503,11 @@ fun TodayScreen(
                     }
                 }
             } else {
-                items(topThree, key = { "top3_${it.id}" }) { task ->
+                items(
+                    items = topThree,
+                    key = { "top3_${it.id}" },
+                    contentType = { "today_task_row" }
+                ) { task ->
                     TodayTaskRow(
                         task = task,
                         categoryColor = resolveCategoryColor(task.category, categories),
@@ -496,7 +517,7 @@ fun TodayScreen(
             }
 
             // Upcoming & Missed Reminders
-            item(key = "reminders_header") {
+            item(key = "reminders_header", contentType = "section_header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(6.dp))
@@ -504,8 +525,8 @@ fun TodayScreen(
                 }
             }
 
-            if (activeReminders.isEmpty()) {
-                item(key = "reminders_empty") {
+            if (displayedReminders.isEmpty()) {
+                item(key = "reminders_empty", contentType = "empty_state") {
                     OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "All caught up! Say \"Remind me tomorrow at 7 PM...\" in Live to schedule one.",
@@ -516,7 +537,11 @@ fun TodayScreen(
                     }
                 }
             } else {
-                items(activeReminders.take(6), key = { "rem_${it.id}" }) { rem ->
+                items(
+                    items = displayedReminders,
+                    key = { "rem_${it.id}" },
+                    contentType = { "today_reminder_card" }
+                ) { rem ->
                     TodayReminderCard(
                         reminder = rem,
                         onDone = { onMarkReminderDone(rem.id) },
@@ -528,14 +553,18 @@ fun TodayScreen(
 
             // Follow-Up Tracker
             if (followUps.isNotEmpty()) {
-                item(key = "followups_header") {
+                item(key = "followups_header", contentType = "section_header") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Open Follow-Ups & Promises", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                items(followUps, key = { "fu_${it.id}" }) { task ->
+                items(
+                    items = followUps,
+                    key = { "fu_${it.id}" },
+                    contentType = { "today_task_row" }
+                ) { task ->
                     TodayTaskRow(
                         task = task,
                         categoryColor = resolveCategoryColor(task.category, categories),
@@ -545,9 +574,8 @@ fun TodayScreen(
             }
 
             // Other Open Tasks (excluding topThree & followUps so zero duplicates appear)
-            val otherOpen = openTasks.filterNot { t -> topThree.any { it.id == t.id } || followUps.any { it.id == t.id } }
-            if (otherOpen.isNotEmpty()) {
-                item(key = "other_open_header") {
+            if (displayedOtherOpen.isNotEmpty()) {
+                item(key = "other_open_header", contentType = "section_header") {
                     Text(
                         text = if (selectedCategory != null) {
                             "$selectedCategory Tasks (${otherOpen.size})"
@@ -557,7 +585,11 @@ fun TodayScreen(
                         style = MaterialTheme.typography.titleMedium
                     )
                 }
-                items(otherOpen.take(8), key = { "open_${it.id}" }) { task ->
+                items(
+                    items = displayedOtherOpen,
+                    key = { "open_${it.id}" },
+                    contentType = { "today_task_row" }
+                ) { task ->
                     TodayTaskRow(
                         task = task,
                         categoryColor = resolveCategoryColor(task.category, categories),
@@ -567,7 +599,7 @@ fun TodayScreen(
             }
 
             // Done So Far Today — Time-Wise Timeline
-            item(key = "done_today_header") {
+            item(key = "done_today_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -594,8 +626,8 @@ fun TodayScreen(
                 }
             }
 
-            if (doneTodayTasks.isEmpty()) {
-                item(key = "done_today_empty") {
+            if (displayedDoneToday.isEmpty()) {
+                item(key = "done_today_empty", contentType = "empty_state") {
                     OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = if (selectedCategory != null) {
@@ -610,17 +642,23 @@ fun TodayScreen(
                     }
                 }
             } else {
-                itemsIndexed(doneTodayTasks.take(10), key = { _, t -> "done_today_${t.id}" }) { idx, task ->
+                itemsIndexed(
+                    items = displayedDoneToday,
+                    key = { _, t -> "done_today_${t.id}" },
+                    contentType = { _, _ -> "timeline_task_row" }
+                ) { idx, task ->
                     TimelineTaskRow(
                         task = task,
                         categoryColor = resolveCategoryColor(task.category, categories),
-                        isLastInGroup = idx == doneTodayTasks.take(10).lastIndex,
+                        isLastInGroup = idx == displayedDoneToday.lastIndex,
                         onToggleDone = { onToggleTaskDone(task.id) }
                     )
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item(key = "today_bottom_spacer", contentType = "spacer") {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 }

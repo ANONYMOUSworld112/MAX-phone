@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,25 +144,31 @@ fun CategoryFilterRow(
             }
         base + extraFromTasks
     }
+    val lazyRowState = rememberLazyListState()
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    LazyRow(
+        state = lazyRowState,
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FilterChip(
-            selected = selectedCategory == null,
-            onClick = { onSelectCategory(null) },
-            label = { Text("All ($totalCount)") },
-            leadingIcon = if (selectedCategory == null) {
-                { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-            } else null,
-            modifier = Modifier.testTag("${tagPrefix}_all")
-        )
+        item(key = "${tagPrefix}_all_item", contentType = "category_all_chip") {
+            FilterChip(
+                selected = selectedCategory == null,
+                onClick = { onSelectCategory(null) },
+                label = { Text("All ($totalCount)") },
+                leadingIcon = if (selectedCategory == null) {
+                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                } else null,
+                modifier = Modifier.testTag("${tagPrefix}_all")
+            )
+        }
 
-        displayCategories.forEach { cat ->
+        items(
+            items = displayCategories,
+            key = { "${tagPrefix}_cat_${it.id}_${it.name}" },
+            contentType = { "category_filter_chip" }
+        ) { cat ->
             val count = taskCountsByCategory.entries
                 .firstOrNull { it.key.equals(cat.name, ignoreCase = true) }
                 ?.value ?: 0
@@ -192,18 +201,20 @@ fun CategoryFilterRow(
         }
 
         if (onAddCategoryClick != null) {
-            AssistChip(
-                onClick = onAddCategoryClick,
-                label = { Text("New") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add category",
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                modifier = Modifier.testTag("${tagPrefix}_add_new")
-            )
+            item(key = "${tagPrefix}_add_new_item", contentType = "category_add_chip") {
+                AssistChip(
+                    onClick = onAddCategoryClick,
+                    label = { Text("New") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add category",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag("${tagPrefix}_add_new")
+                )
+            }
         }
     }
 }
@@ -216,20 +227,26 @@ fun TagFilterRow(
     tagPrefix: String = "tag_filter"
 ) {
     if (availableTags.isEmpty()) return
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    val lazyRowState = rememberLazyListState()
+    LazyRow(
+        state = lazyRowState,
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Tag,
-            contentDescription = "Filter by tag",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
-        )
-        availableTags.forEach { tag ->
+        item(key = "${tagPrefix}_tag_icon", contentType = "tag_icon") {
+            Icon(
+                imageVector = Icons.Rounded.Tag,
+                contentDescription = "Filter by tag",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        items(
+            items = availableTags,
+            key = { "${tagPrefix}_${it.lowercase()}" },
+            contentType = { "tag_filter_chip" }
+        ) { tag ->
             val selected = selectedTag.equals(tag, ignoreCase = true)
             FilterChip(
                 selected = selected,
@@ -418,13 +435,17 @@ fun DoneSoFarSummaryCard(
                 }
 
                 if (byCategory.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    val categoryRowState = rememberLazyListState()
+                    LazyRow(
+                        state = categoryRowState,
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        byCategory.forEach { (catName, count) ->
+                        items(
+                            items = byCategory,
+                            key = { "done_cat_${it.key}" },
+                            contentType = { "done_category_chip" }
+                        ) { (catName, count) ->
                             val color = resolveCategoryColor(catName, categories)
                             val isSelected = selectedCategory.equals(catName, ignoreCase = true)
                             Surface(

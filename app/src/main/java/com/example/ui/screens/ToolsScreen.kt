@@ -26,7 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,6 +170,7 @@ fun ToolsScreen(
 ) {
     var showAddShopping by remember { mutableStateOf(false) }
     var showAddExpense by remember { mutableStateOf(false) }
+    val tabsRowState = rememberLazyListState()
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -176,54 +180,65 @@ fun ToolsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            LazyRow(
+                state = tabsRowState,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = selectedTab == 0,
-                    onClick = { onSelectTab(0) },
-                    label = { Text("Web Search") },
-                    leadingIcon = { Icon(Icons.Rounded.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("tools_tab_web")
-                )
-                FilterChip(
-                    selected = selectedTab == 1,
-                    onClick = { onSelectTab(1) },
-                    label = { Text("Image Studio") },
-                    leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("tools_tab_studio")
-                )
-                FilterChip(
-                    selected = selectedTab == 2,
-                    onClick = { onSelectTab(2) },
-                    label = { Text("Shop") },
-                    leadingIcon = { Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("tools_tab_shop")
-                )
-                FilterChip(
-                    selected = selectedTab == 3,
-                    onClick = { onSelectTab(3) },
-                    label = { Text("Expenses") },
-                    leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("tools_tab_expenses")
-                )
-                FilterChip(
-                    selected = selectedTab == 4,
-                    onClick = { onSelectTab(4) },
-                    label = { Text("Focus") },
-                    leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("tools_tab_focus")
-                )
-                FilterChip(
-                    selected = selectedTab == 5,
-                    onClick = { onSelectTab(5) },
-                    label = { Text("Dialer") },
-                    leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("tools_tab_dialer")
-                )
+                item(key = "tab_web", contentType = "tool_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 0,
+                        onClick = { onSelectTab(0) },
+                        label = { Text("Web Search") },
+                        leadingIcon = { Icon(Icons.Rounded.TravelExplore, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("tools_tab_web")
+                    )
+                }
+                item(key = "tab_studio", contentType = "tool_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 1,
+                        onClick = { onSelectTab(1) },
+                        label = { Text("Image Studio") },
+                        leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("tools_tab_studio")
+                    )
+                }
+                item(key = "tab_shop", contentType = "tool_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 2,
+                        onClick = { onSelectTab(2) },
+                        label = { Text("Shop") },
+                        leadingIcon = { Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("tools_tab_shop")
+                    )
+                }
+                item(key = "tab_expenses", contentType = "tool_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 3,
+                        onClick = { onSelectTab(3) },
+                        label = { Text("Expenses") },
+                        leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("tools_tab_expenses")
+                    )
+                }
+                item(key = "tab_focus", contentType = "tool_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 4,
+                        onClick = { onSelectTab(4) },
+                        label = { Text("Focus") },
+                        leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("tools_tab_focus")
+                    )
+                }
+                item(key = "tab_dialer", contentType = "tool_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 5,
+                        onClick = { onSelectTab(5) },
+                        label = { Text("Dialer") },
+                        leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("tools_tab_dialer")
+                    )
+                }
             }
 
             when (selectedTab) {
@@ -308,15 +323,18 @@ private fun GoogleSearchSubTab(
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val startersRowState = rememberLazyListState()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "web_search_header") {
+        item(key = "web_search_header", contentType = "search_header_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 shape = RoundedCornerShape(20.dp)
@@ -412,13 +430,16 @@ private fun GoogleSearchSubTab(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    LazyRow(
+                        state = startersRowState,
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        webSearchStarters.forEachIndexed { idx, starter ->
+                        itemsIndexed(
+                            items = webSearchStarters,
+                            key = { idx, _ -> "web_starter_$idx" },
+                            contentType = { _, _ -> "web_starter_chip" }
+                        ) { idx, starter ->
                             AssistChip(
                                 onClick = {
                                     query = starter
@@ -435,7 +456,7 @@ private fun GoogleSearchSubTab(
 
         when (state) {
             WebSearchUiState.Idle -> {
-                item(key = "web_idle") {
+                item(key = "web_idle", contentType = "search_idle_card") {
                     OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Ask any up-to-date question above—or ask MAX Live by voice—and MAX will search Google and cite verified web sources.",
@@ -447,7 +468,7 @@ private fun GoogleSearchSubTab(
                 }
             }
             is WebSearchUiState.Searching -> {
-                item(key = "web_loading") {
+                item(key = "web_loading", contentType = "search_loading_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
                         shape = RoundedCornerShape(18.dp)
@@ -473,7 +494,7 @@ private fun GoogleSearchSubTab(
                 }
             }
             is WebSearchUiState.Error -> {
-                item(key = "web_error") {
+                item(key = "web_error", contentType = "search_error_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                         shape = RoundedCornerShape(18.dp)
@@ -490,8 +511,15 @@ private fun GoogleSearchSubTab(
                                 Text("Search couldn't complete", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
                             }
                             Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                            Button(onClick = { onSearch(state.query) }) {
-                                Text("Retry Search")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onSearch(state.query) }) {
+                                    Text("Retry Search")
+                                }
+                                OutlinedButton(onClick = onOpenSettings) {
+                                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("API Key / Settings")
+                                }
                             }
                         }
                     }
@@ -499,7 +527,7 @@ private fun GoogleSearchSubTab(
             }
             is WebSearchUiState.Result -> {
                 val res = state.result
-                item(key = "web_answer") {
+                item(key = "web_answer", contentType = "search_result_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(20.dp)
@@ -587,14 +615,18 @@ private fun ImageStudioSubTab(
     onUseGeneratedAsEditSource: () -> Unit,
     onRun: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val startersRowState = rememberLazyListState()
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "image_studio_controls") {
+        item(key = "image_studio_controls", contentType = "studio_controls_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 shape = RoundedCornerShape(20.dp)
@@ -733,13 +765,16 @@ private fun ImageStudioSubTab(
                     )
 
                     if (state.mode == "CREATE") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        LazyRow(
+                            state = startersRowState,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            imageCreateStarters.forEachIndexed { idx, starter ->
+                            itemsIndexed(
+                                items = imageCreateStarters,
+                                key = { idx, _ -> "studio_starter_$idx" },
+                                contentType = { _, _ -> "studio_starter_chip" }
+                            ) { idx, starter ->
                                 AssistChip(
                                     onClick = { onUpdatePrompt(starter) },
                                     label = { Text(starter.take(36) + "...", maxLines = 1) },
@@ -776,31 +811,45 @@ private fun ImageStudioSubTab(
         }
 
         if (state.errorMessage != null) {
-            item(key = "studio_error") {
+            item(key = "studio_error", contentType = "studio_error_card") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                        Text(
-                            text = state.errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(
+                                text = state.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onRun) {
+                                Text("Retry")
+                            }
+                            OutlinedButton(onClick = onOpenSettings) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("API Key / Settings")
+                            }
+                        }
                     }
                 }
             }
         }
 
         if (state.generatedBitmap != null) {
-            item(key = "studio_result") {
+            item(key = "studio_result", contentType = "studio_result_card") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     shape = RoundedCornerShape(20.dp)
@@ -850,6 +899,10 @@ private fun ShoppingSubTab(
     onToggleBought: (String) -> Unit,
     onDelete: (String) -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val toBuyCount = remember(items) { items.count { !it.bought } }
+    val boughtCount = remember(items) { items.count { it.bought } }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -857,7 +910,7 @@ private fun ShoppingSubTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${items.count { !it.bought }} to buy • ${items.count { it.bought }} bought",
+                text = "$toBuyCount to buy • $boughtCount bought",
                 style = MaterialTheme.typography.titleSmall
             )
             Button(onClick = onOpenAdd, modifier = Modifier.testTag("shopping_add_button")) {
@@ -867,12 +920,13 @@ private fun ShoppingSubTab(
             }
         }
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (items.isEmpty()) {
-                item {
+                item(key = "shopping_empty_state", contentType = "empty_state") {
                     OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Shopping list is clear. Say \"Add milk and bread to shopping\" or tap Add Item.",
@@ -883,7 +937,11 @@ private fun ShoppingSubTab(
                     }
                 }
             } else {
-                items(items, key = { it.id }) { item ->
+                items(
+                    items = items,
+                    key = { it.id },
+                    contentType = { "shopping_item_row" }
+                ) { item ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(14.dp),
@@ -928,8 +986,14 @@ private fun ExpensesSubTab(
     onOpenAdd: () -> Unit,
     onDelete: (String) -> Unit
 ) {
-    val totalMinorUnits = expenses.sumOf { it.amountMinorUnits }
-    val byCategory = expenses.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.amountMinorUnits } }
+    val listState = rememberLazyListState()
+    val totalMinorUnits = remember(expenses) { expenses.sumOf { it.amountMinorUnits } }
+    val topCat = remember(expenses) {
+        expenses
+            .groupBy { it.category }
+            .mapValues { (_, list) -> list.sumOf { it.amountMinorUnits } }
+            .maxByOrNull { it.value }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
         Card(
@@ -955,10 +1019,9 @@ private fun ExpensesSubTab(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Bold
                     )
-                    if (byCategory.isNotEmpty()) {
-                        val topCat = byCategory.maxByOrNull { it.value }
+                    if (topCat != null) {
                         Text(
-                            text = "Top category: ${topCat?.key} (${formatInr(topCat?.value ?: 0L)})",
+                            text = "Top category: ${topCat.key} (${formatInr(topCat.value)})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
@@ -973,12 +1036,13 @@ private fun ExpensesSubTab(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (expenses.isEmpty()) {
-                item {
+                item(key = "expenses_empty_state", contentType = "empty_state") {
                     OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "No expenses logged yet. Stored in exact integer paise (INR) with zero rounding drift.",
@@ -989,7 +1053,11 @@ private fun ExpensesSubTab(
                     }
                 }
             } else {
-                items(expenses, key = { it.id }) { exp ->
+                items(
+                    items = expenses,
+                    key = { it.id },
+                    contentType = { "expense_item_row" }
+                ) { exp ->
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(14.dp),
@@ -1042,6 +1110,8 @@ private fun FocusSubTab(
     onReset: () -> Unit,
     onCompleteEarly: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val presetsRowState = rememberLazyListState()
     val totalSeconds = (focusState.plannedMinutes * 60).coerceAtLeast(1)
     val rawProgress = (focusState.remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
@@ -1070,20 +1140,27 @@ private fun FocusSubTab(
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
-    val completedSessionsToday = sessions.filter {
-        it.status == "COMPLETED" && it.endedAtUtc >= startOfToday &&
-            !it.label.contains("Break", ignoreCase = true)
+    val completedSessionsToday = remember(sessions, startOfToday) {
+        sessions.filter {
+            it.status == "COMPLETED" && it.endedAtUtc >= startOfToday &&
+                !it.label.contains("Break", ignoreCase = true)
+        }
     }
-    val totalMinutesToday = completedSessionsToday.sumOf { it.completedMinutes }
-    val totalCompletedAllTime = sessions.count { it.status == "COMPLETED" }
+    val totalMinutesToday = remember(completedSessionsToday) {
+        completedSessionsToday.sumOf { it.completedMinutes }
+    }
+    val totalCompletedAllTime = remember(sessions) {
+        sessions.count { it.status == "COMPLETED" }
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Primary Pomodoro Timer Card
-        item(key = "pomodoro_card") {
+        item(key = "pomodoro_card", contentType = "pomodoro_timer_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 shape = RoundedCornerShape(24.dp),
@@ -1231,13 +1308,16 @@ private fun FocusSubTab(
                                 .testTag("focus_label_input")
                         )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        LazyRow(
+                            state = presetsRowState,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            focusLabelPresets.forEach { preset ->
+                            items(
+                                items = focusLabelPresets,
+                                key = { "focus_preset_$it" },
+                                contentType = { "focus_preset_chip" }
+                            ) { preset ->
                                 AssistChip(
                                     onClick = { onUpdateLabel(preset) },
                                     enabled = !focusState.isRunning,
@@ -1332,7 +1412,7 @@ private fun FocusSubTab(
         }
 
         // Today's Pomodoro Summary Stats Row
-        item(key = "pomodoro_stats") {
+        item(key = "pomodoro_stats", contentType = "pomodoro_stats_row") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1359,7 +1439,7 @@ private fun FocusSubTab(
         }
 
         // Session History Section
-        item(key = "focus_history_header") {
+        item(key = "focus_history_header", contentType = "section_header") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1375,7 +1455,7 @@ private fun FocusSubTab(
         }
 
         if (sessions.isEmpty()) {
-            item(key = "empty_focus_history") {
+            item(key = "empty_focus_history", contentType = "empty_state") {
                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -1399,7 +1479,11 @@ private fun FocusSubTab(
                 }
             }
         } else {
-            items(sessions, key = { it.id }) { session ->
+            items(
+                items = sessions,
+                key = { it.id },
+                contentType = { "focus_session_row" }
+            ) { session ->
                 val isCompleted = session.status == "COMPLETED"
                 val isBreak = session.label.contains("Break", ignoreCase = true)
                 Surface(
@@ -1513,8 +1597,14 @@ private fun DialerSubTab(
     onSearchContacts: (String) -> List<ContactCandidate>,
     onDialCandidate: (ContactCandidate) -> Unit
 ) {
+    val listState = rememberLazyListState()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ContactCandidate>>(emptyList()) }
+    val displayed = remember(hasPermission, query, results) {
+        if (!hasPermission) emptyList()
+        else if (query.isBlank() && results.isEmpty()) onSearchContacts("")
+        else results
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
         if (!hasPermission) {
@@ -1563,13 +1653,13 @@ private fun DialerSubTab(
             )
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val displayed = if (query.isBlank() && results.isEmpty()) onSearchContacts("") else results
                 if (displayed.isEmpty()) {
-                    item {
+                    item(key = "dialer_empty_state", contentType = "empty_state") {
                         OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = "No matching contacts found on this device.",
@@ -1580,7 +1670,11 @@ private fun DialerSubTab(
                         }
                     }
                 } else {
-                    items(displayed, key = { "${it.id}_${it.phoneNumber}" }) { candidate ->
+                    items(
+                        items = displayed,
+                        key = { "${it.id}_${it.phoneNumber}" },
+                        contentType = { "contact_candidate_row" }
+                    ) { candidate ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = RoundedCornerShape(14.dp),

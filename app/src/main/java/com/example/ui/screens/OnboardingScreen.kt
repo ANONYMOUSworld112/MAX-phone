@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,54 +18,35 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
-import com.example.data.local.ASSISTANT_STYLE_OPTIONS
-import com.example.data.local.RESPONSE_STYLE_OPTIONS
-import com.example.data.local.USER_ROLE_OPTIONS
-
+/**
+ * Clean, distraction-free welcome & sign-in screen:
+ * MAX intro, Sign in with Google button, and Continue without Sign In button.
+ */
 @Composable
 fun OnboardingScreen(
     isSigningIn: Boolean = false,
@@ -75,13 +55,6 @@ fun OnboardingScreen(
     onContinueGoogle: (aiConsent: Boolean) -> Unit,
     onStartGuest: (aiConsent: Boolean) -> Unit
 ) {
-    var aiConsent by remember { mutableStateOf(true) }
-    var profileName by remember { mutableStateOf("") }
-    var selectedRole by remember { mutableStateOf(USER_ROLE_OPTIONS.first()) }
-    var selectedStyle by remember { mutableStateOf(ASSISTANT_STYLE_OPTIONS.first()) }
-    var selectedResponseStyle by remember { mutableStateOf(RESPONSE_STYLE_OPTIONS.first()) }
-    var primaryGoal by remember { mutableStateOf("") }
-
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -91,280 +64,74 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .imePadding(),
-            contentAlignment = Alignment.TopCenter
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 600.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Surface(
-                    color = Color.Black,
-                    shape = RoundedCornerShape(26.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(116.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black)
-                                .border(
-                                    width = 1.5.dp,
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFFFFFFFF),
-                                            Color(0xFFD4AF37),
-                                            Color(0xFF4A4A55)
-                                        )
-                                    ),
-                                    shape = CircleShape
-                                )
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_launcher_logo),
-                                contentDescription = "MAX brand emblem",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp)
-                                    .clip(CircleShape)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            color = Color(0xFF1A170D),
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = 0.55f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.GraphicEq,
-                                    contentDescription = null,
-                                    tint = Color(0xFFE8CE7A),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "MAX • GEMINI LIVE VOICE ASSISTANT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFF5DFA0)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "Talk live with MAX.",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Real-time interruptible voice & full app control. Works with or without Google login — bring your own Gemini API key anytime in Settings.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB4B4BE)
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.weight(0.6f))
 
-                // Basic Personalization Questions so MAX tailors every answer and tone
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(20.dp),
+                // MAX Brand Emblem
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("onboarding_profile_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Person,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "Quick Setup — Personalize MAX",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                        .size(124.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black)
+                        .border(
+                            width = 1.5.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFD4AF37),
+                                    Color(0xFF4A4A55)
                                 )
-                                Text(
-                                    text = "Tell MAX a few basics so it interacts the way you prefer and gives smarter answers.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = profileName,
-                            onValueChange = { profileName = it.take(40) },
-                            label = { Text("What should MAX call you?") },
-                            placeholder = { Text("e.g., Alex, Priya, Sam") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("onboarding_name_input")
+                            ),
+                            shape = CircleShape
                         )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Your main role or focus",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                USER_ROLE_OPTIONS.forEach { role ->
-                                    FilterChip(
-                                        selected = selectedRole == role,
-                                        onClick = { selectedRole = role },
-                                        label = { Text(role) },
-                                        modifier = Modifier.testTag("onboarding_role_${role.lowercase().replace(" ", "_")}")
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "How should MAX act & interact with you?",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ASSISTANT_STYLE_OPTIONS.forEach { style ->
-                                    FilterChip(
-                                        selected = selectedStyle == style,
-                                        onClick = { selectedStyle = style },
-                                        label = { Text(style) },
-                                        modifier = Modifier.testTag("onboarding_style_${style.lowercase().replace(" ", "_")}")
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Preferred answer length",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                RESPONSE_STYLE_OPTIONS.forEach { resp ->
-                                    FilterChip(
-                                        selected = selectedResponseStyle == resp,
-                                        onClick = { selectedResponseStyle = resp },
-                                        label = { Text(resp) },
-                                        modifier = Modifier.testTag("onboarding_response_${resp.lowercase().replace(" ", "_")}")
-                                    )
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = primaryGoal,
-                            onValueChange = { primaryGoal = it.take(120) },
-                            label = { Text("Main goal right now (optional)") },
-                            placeholder = { Text("e.g., Crack exams, ship my app, manage daily budget") },
-                            maxLines = 2,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("onboarding_goal_input")
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OnboardingPillarRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = "Real-time Gemini Live & Voice Parser",
-                        subtitle = "Speak naturally, interrupt mid-reply, and control every feature in the app by voice."
-                    )
-                    OnboardingPillarRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        title = "Up to 20 Tasks & 10 Persistent Reminders",
-                        subtitle = "Tasks and reminders keep reminding you until you explicitly confirm completion by voice or tap."
-                    )
-                    OnboardingPillarRow(
-                        icon = Icons.Rounded.CloudSync,
-                        title = "Optional Google Sync or Own API Key",
-                        subtitle = "Sign in with Google only if you want cloud sync, or stay 100% local in Guest Mode with Firebase AI or your own Gemini API key."
-                    )
-                }
-
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(18.dp)
                 ) {
-                    Row(
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_logo),
+                        contentDescription = "MAX brand emblem",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.ai_consent_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.ai_consent_body),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = aiConsent,
-                            onCheckedChange = { aiConsent = it },
-                            modifier = Modifier.testTag("onboarding_ai_consent_switch")
-                        )
-                    }
+                            .fillMaxSize()
+                            .padding(4.dp)
+                            .clip(CircleShape)
+                    )
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Short, beginner-friendly MAX intro
+                Text(
+                    text = "MAX",
+                    style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = 5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Your personal AI voice assistant.",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Talk naturally to manage tasks, reminders, web search, and AI images — all in one simple, fast place.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
 
                 if (!authErrorMessage.isNullOrBlank()) {
                     Surface(
@@ -376,19 +143,15 @@ fun OnboardingScreen(
                             text = authErrorMessage,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
-                // Primary Hero Login with Google CTA
+                // Primary: Sign in with Google
                 Button(
-                    onClick = {
-                        onSaveProfile(profileName, selectedRole, selectedStyle, selectedResponseStyle, primaryGoal)
-                        onContinueGoogle(aiConsent)
-                    },
+                    onClick = { onContinueGoogle(true) },
                     enabled = !isSigningIn,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -403,38 +166,37 @@ fun OnboardingScreen(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Signing in with Google...", style = MaterialTheme.typography.labelLarge)
+                        Text("Signing in...", style = MaterialTheme.typography.labelLarge)
                     } else {
                         GoogleGMark(modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.action_sign_in_google),
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                // Secondary local-only fallback so no Google login is ever required
-                TextButton(
-                    onClick = {
-                        onSaveProfile(profileName, selectedRole, selectedStyle, selectedResponseStyle, primaryGoal)
-                        onStartGuest(aiConsent)
-                    },
+                // Secondary: Continue without Sign In
+                OutlinedButton(
+                    onClick = { onStartGuest(true) },
                     enabled = !isSigningIn,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("onboarding_guest_button")
+                        .height(54.dp)
+                        .testTag("onboarding_guest_button"),
+                    shape = RoundedCornerShape(18.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Continue without Google Login (Local / API Key)",
-                        style = MaterialTheme.typography.labelLarge
+                        text = "Continue without Sign In",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -456,46 +218,6 @@ fun GoogleGMark(modifier: Modifier = Modifier) {
                 drawCircle(color = Color(0xFFFBBC05), radius = r * 0.36f, center = Offset(c.x - r * 0.32f, c.y))
                 drawCircle(color = Color(0xFF34A853), radius = r * 0.36f, center = Offset(c.x, c.y + r * 0.32f))
             }
-        }
-    }
-}
-
-@Composable
-private fun OnboardingPillarRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.size(40.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

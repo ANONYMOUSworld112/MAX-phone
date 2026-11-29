@@ -136,44 +136,12 @@ fun MaxApp(viewModel: MaxViewModel) {
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
-    val tasks by viewModel.tasks.collectAsStateWithLifecycle()
-    val taskCategories by viewModel.taskCategories.collectAsStateWithLifecycle()
-    val taskTags by viewModel.taskTags.collectAsStateWithLifecycle()
-    val taskSteps by viewModel.taskSteps.collectAsStateWithLifecycle()
-    val todayCategoryFilter by viewModel.todayCategoryFilter.collectAsStateWithLifecycle()
-    val tasksCategoryFilter by viewModel.tasksCategoryFilter.collectAsStateWithLifecycle()
-    val tasksTagFilter by viewModel.tasksTagFilter.collectAsStateWithLifecycle()
-    val tasksSubFilter by viewModel.tasksSubFilter.collectAsStateWithLifecycle()
-    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
-    val notes by viewModel.notes.collectAsStateWithLifecycle()
-    val ideas by viewModel.ideas.collectAsStateWithLifecycle()
-    val vocabulary by viewModel.vocabulary.collectAsStateWithLifecycle()
-    val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
-    val expenses by viewModel.expenses.collectAsStateWithLifecycle()
-    val focusSessions by viewModel.focusSessions.collectAsStateWithLifecycle()
-    val receipts by viewModel.receipts.collectAsStateWithLifecycle()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val executionStatus by viewModel.executionStatus.collectAsStateWithLifecycle()
-    val speechState by viewModel.speechState.collectAsStateWithLifecycle()
-    val liveState by viewModel.liveState.collectAsStateWithLifecycle()
-    val commandStage by viewModel.commandStage.collectAsStateWithLifecycle()
-    val commandInputText by viewModel.commandInputText.collectAsStateWithLifecycle()
     val focusState by viewModel.focusState.collectAsStateWithLifecycle()
-    val breakdownDialog by viewModel.breakdownDialog.collectAsStateWithLifecycle()
-    val duplicateIdeaPrompt by viewModel.duplicateIdeaPrompt.collectAsStateWithLifecycle()
     val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
-    val vaultSearchPrefill by viewModel.vaultSearchPrefill.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
-    val memories by viewModel.memories.collectAsStateWithLifecycle()
-    val conversationTurns by viewModel.conversationTurns.collectAsStateWithLifecycle()
-    val recentIntentSummaries by viewModel.recentIntentSummaries.collectAsStateWithLifecycle()
-    val learningState by viewModel.learningState.collectAsStateWithLifecycle()
-    val webSearchState by viewModel.webSearchState.collectAsStateWithLifecycle()
-    val imageStudioState by viewModel.imageStudioState.collectAsStateWithLifecycle()
-    val selectedVaultTab by viewModel.selectedVaultTab.collectAsStateWithLifecycle()
-    val selectedToolsTab by viewModel.selectedToolsTab.collectAsStateWithLifecycle()
-    val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
     val apiKeyTestState by viewModel.apiKeyTestState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -309,6 +277,7 @@ fun MaxApp(viewModel: MaxViewModel) {
         }
 
         if (showSettingsOverlay) {
+            val receipts by viewModel.receipts.collectAsStateWithLifecycle()
             BackHandler { showSettingsOverlay = false }
             SettingsPrivacyScreen(
                 preferences = preferences,
@@ -584,6 +553,15 @@ fun MaxApp(viewModel: MaxViewModel) {
                             startDestination = ROUTE_COMMAND
                         ) {
                             composable(ROUTE_COMMAND) {
+                                val liveState by viewModel.liveState.collectAsStateWithLifecycle()
+                                val commandStage by viewModel.commandStage.collectAsStateWithLifecycle()
+                                val commandInputText by viewModel.commandInputText.collectAsStateWithLifecycle()
+                                val speechState by viewModel.speechState.collectAsStateWithLifecycle()
+                                val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
+                                val receipts by viewModel.receipts.collectAsStateWithLifecycle()
+                                val memories by viewModel.memories.collectAsStateWithLifecycle()
+                                val learningState by viewModel.learningState.collectAsStateWithLifecycle()
+
                                 CommandHomeScreen(
                                     liveState = liveState,
                                     authState = authState,
@@ -652,6 +630,13 @@ fun MaxApp(viewModel: MaxViewModel) {
                             }
 
                             composable(ROUTE_TODAY) {
+                                val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+                                val taskCategories by viewModel.taskCategories.collectAsStateWithLifecycle()
+                                val todayCategoryFilter by viewModel.todayCategoryFilter.collectAsStateWithLifecycle()
+                                val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+                                val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+                                val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
+
                                 TodayScreen(
                                     tasks = tasks,
                                     categories = taskCategories,
@@ -675,6 +660,16 @@ fun MaxApp(viewModel: MaxViewModel) {
                             }
 
                             composable(ROUTE_TASKS) {
+                                val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+                                val taskSteps by viewModel.taskSteps.collectAsStateWithLifecycle()
+                                val taskCategories by viewModel.taskCategories.collectAsStateWithLifecycle()
+                                val taskTags by viewModel.taskTags.collectAsStateWithLifecycle()
+                                val tasksCategoryFilter by viewModel.tasksCategoryFilter.collectAsStateWithLifecycle()
+                                val tasksTagFilter by viewModel.tasksTagFilter.collectAsStateWithLifecycle()
+                                val tasksSubFilter by viewModel.tasksSubFilter.collectAsStateWithLifecycle()
+                                val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+                                val breakdownDialog by viewModel.breakdownDialog.collectAsStateWithLifecycle()
+
                                 TasksRemindersScreen(
                                     tasks = tasks,
                                     taskSteps = taskSteps,
@@ -719,6 +714,17 @@ fun MaxApp(viewModel: MaxViewModel) {
                             }
 
                             composable(ROUTE_VAULT) {
+                                val selectedVaultTab by viewModel.selectedVaultTab.collectAsStateWithLifecycle()
+                                val memories by viewModel.memories.collectAsStateWithLifecycle()
+                                val conversationTurns by viewModel.conversationTurns.collectAsStateWithLifecycle()
+                                val recentIntentSummaries by viewModel.recentIntentSummaries.collectAsStateWithLifecycle()
+                                val learningState by viewModel.learningState.collectAsStateWithLifecycle()
+                                val ideas by viewModel.ideas.collectAsStateWithLifecycle()
+                                val notes by viewModel.notes.collectAsStateWithLifecycle()
+                                val vocabulary by viewModel.vocabulary.collectAsStateWithLifecycle()
+                                val vaultSearchPrefill by viewModel.vaultSearchPrefill.collectAsStateWithLifecycle()
+                                val duplicateIdeaPrompt by viewModel.duplicateIdeaPrompt.collectAsStateWithLifecycle()
+
                                 VaultScreen(
                                     selectedTab = selectedVaultTab,
                                     onSelectTab = viewModel::selectVaultTab,
@@ -752,6 +758,13 @@ fun MaxApp(viewModel: MaxViewModel) {
                             }
 
                             composable(ROUTE_TOOLS) {
+                                val selectedToolsTab by viewModel.selectedToolsTab.collectAsStateWithLifecycle()
+                                val webSearchState by viewModel.webSearchState.collectAsStateWithLifecycle()
+                                val imageStudioState by viewModel.imageStudioState.collectAsStateWithLifecycle()
+                                val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
+                                val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+                                val focusSessions by viewModel.focusSessions.collectAsStateWithLifecycle()
+
                                 ToolsScreen(
                                     selectedTab = selectedToolsTab,
                                     onSelectTab = viewModel::selectToolsTab,

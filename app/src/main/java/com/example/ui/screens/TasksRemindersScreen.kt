@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,10 +140,19 @@ fun TasksRemindersScreen(
     var dateRangeFilter by remember { mutableStateOf("ALL") } // ALL, TODAY, WEEK, MONTH
     var reminderFilter by remember { mutableStateOf("ACTIVE") } // ACTIVE, DONE
 
-    val activeTaskCount = tasks.count { it.status != "DONE" }
-    val completedTaskCount = tasks.count { it.status == "DONE" }
-    val activeReminderCount = reminders.count { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
-    val completedReminderCount = reminders.count { it.state == "DONE" || it.state == "SKIPPED" }
+    val viewModeRowState = rememberLazyListState()
+    val dateRangeRowState = rememberLazyListState()
+    val timelineListState = rememberLazyListState()
+    val tasksListState = rememberLazyListState()
+    val remindersListState = rememberLazyListState()
+
+    val activeTaskCount = remember(tasks) { tasks.count { it.status != "DONE" } }
+    val activeReminderCount = remember(reminders) {
+        reminders.count { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+    }
+    val completedReminderCount = remember(reminders) {
+        reminders.count { it.state == "DONE" || it.state == "SKIPPED" }
+    }
 
     val categoryCounts = remember(tasks) {
         tasks.groupingBy { it.category }.eachCount()
@@ -165,15 +176,7 @@ fun TasksRemindersScreen(
         }
     }
 
-    val now = System.currentTimeMillis()
-    val filteredByDateRange: (List<TaskEntity>) -> List<TaskEntity> = { list ->
-        when (dateRangeFilter) {
-            "TODAY" -> list.filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
-            "WEEK" -> list.filter { it.timelineTimestampUtc() >= now - 7L * 24L * 60L * 60L * 1000L }
-            "MONTH" -> list.filter { it.timelineTimestampUtc() >= now - 30L * 24L * 60L * 60L * 1000L }
-            else -> list
-        }
-    }
+    val now = remember(tasks, dateRangeFilter) { System.currentTimeMillis() }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -204,21 +207,32 @@ fun TasksRemindersScreen(
             }
 
             if (selectedTab == 0) {
-                // View Mode Chips: Active | Done History | Timeline | All
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val scopedActiveCount = categoryAndTagFilteredTasks.count { it.status != "DONE" }
-                    val scopedDoneCount = categoryAndTagFilteredTasks.count { it.status == "DONE" }
+                val scopedActiveCount = remember(categoryAndTagFilteredTasks) {
+                    categoryAndTagFilteredTasks.count { it.status != "DONE" }
+                }
+                val scopedDoneCount = remember(categoryAndTagFilteredTasks) {
+                    categoryAndTagFilteredTasks.count { it.status == "DONE" }
+                }
+                val viewModes = remember(scopedActiveCount, scopedDoneCount, categoryAndTagFilteredTasks.size) {
                     listOf(
                         Triple("OPEN", "Active ($scopedActiveCount)", null),
                         Triple("DONE", "Done History ($scopedDoneCount)", Icons.Rounded.History),
                         Triple("TIMELINE", "Date & Time", Icons.Rounded.Schedule),
                         Triple("ALL", "All (${categoryAndTagFilteredTasks.size})", null)
-                    ).forEach { (key, label, icon) ->
+                    )
+                }
+
+                // View Mode Chips: Active | Done History | Timeline | All
+                LazyRow(
+                    state = viewModeRowState,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(
+                        items = viewModes,
+                        key = { it.first },
+                        contentType = { "view_mode_chip" }
+                    ) { (key, label, icon) ->
                         FilterChip(
                             selected = taskFilter == key,
                             onClick = { onSelectTaskFilter(key) },
@@ -254,25 +268,38 @@ fun TasksRemindersScreen(
 
                 if (taskFilter == "DONE" || taskFilter == "TIMELINE") {
                     // Date-Wise & Time-Wise View ("what had done so far" + full schedule timeline)
-                    val baseList = if (taskFilter == "DONE") {
+                    val completedScopedTasks = remember(categoryAndTagFilteredTasks) {
                         categoryAndTagFilteredTasks.filter { it.status == "DONE" }
-                    } else {
-                        categoryAndTagFilteredTasks
                     }
-                    val dateScopedList = filteredByDateRange(baseList)
-                    val dateGroups = remember(dateScopedList) {
+                    val dateGroups = remember(categoryAndTagFilteredTasks, completedScopedTasks, taskFilter, dateRangeFilter, now) {
+                        val baseList = if (taskFilter == "DONE") completedScopedTasks else categoryAndTagFilteredTasks
+                        val dateScopedList = when (dateRangeFilter) {
+                            "TODAY" -> baseList.filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
+                            "WEEK" -> baseList.filter { it.timelineTimestampUtc() >= now - 7L * 24L * 60L * 60L * 1000L }
+                            "MONTH" -> baseList.filter { it.timelineTimestampUtc() >= now - 30L * 24L * 60L * 60L * 1000L }
+                            else -> baseList
+                        }
                         groupTasksDateAndTimeWise(dateScopedList, now)
+                    }
+                    val dateRangeOptions = remember {
+                        listOf(
+                            "ALL" to "All Dates",
+                            "TODAY" to "Today",
+                            "WEEK" to "Last 7 Days",
+                            "MONTH" to "Last 30 Days"
+                        )
                     }
 
                     LazyColumn(
+                        state = timelineListState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (taskFilter == "DONE") {
-                            item(key = "done_so_far_summary") {
+                            item(key = "done_so_far_summary", contentType = "done_summary_card") {
                                 DoneSoFarSummaryCard(
-                                    allCompletedTasks = categoryAndTagFilteredTasks.filter { it.status == "DONE" },
+                                    allCompletedTasks = completedScopedTasks,
                                     categories = categories,
                                     selectedCategory = selectedCategory,
                                     onSelectCategory = onSelectCategory
@@ -281,19 +308,17 @@ fun TasksRemindersScreen(
                         }
 
                         // Date Range Quick Filter
-                        item(key = "date_range_filter_row") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                        item(key = "date_range_filter_row", contentType = "date_range_filter") {
+                            LazyRow(
+                                state = dateRangeRowState,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                listOf(
-                                    "ALL" to "All Dates",
-                                    "TODAY" to "Today",
-                                    "WEEK" to "Last 7 Days",
-                                    "MONTH" to "Last 30 Days"
-                                ).forEach { (code, label) ->
+                                items(
+                                    items = dateRangeOptions,
+                                    key = { it.first },
+                                    contentType = { "date_range_chip" }
+                                ) { (code, label) ->
                                     FilterChip(
                                         selected = dateRangeFilter == code,
                                         onClick = { dateRangeFilter = code },
@@ -305,7 +330,7 @@ fun TasksRemindersScreen(
                         }
 
                         if (dateGroups.isEmpty()) {
-                            item(key = "timeline_empty_state") {
+                            item(key = "timeline_empty_state", contentType = "empty_state") {
                                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         text = if (taskFilter == "DONE") {
@@ -321,7 +346,10 @@ fun TasksRemindersScreen(
                             }
                         } else {
                             dateGroups.forEach { group ->
-                                item(key = "date_hdr_${group.dateKey}") {
+                                item(
+                                    key = "date_hdr_${group.dateKey}",
+                                    contentType = "date_group_header"
+                                ) {
                                     DateGroupHeaderRow(
                                         dateHeader = group.dateHeader,
                                         completedCount = group.items.count { it.status == "DONE" },
@@ -330,7 +358,8 @@ fun TasksRemindersScreen(
                                 }
                                 itemsIndexed(
                                     items = group.items,
-                                    key = { _, item -> "tl_${group.dateKey}_${item.id}" }
+                                    key = { _, item -> "tl_${group.dateKey}_${item.id}" },
+                                    contentType = { _, _ -> "timeline_task_row" }
                                 ) { idx, task ->
                                     TimelineTaskRow(
                                         task = task,
@@ -345,20 +374,23 @@ fun TasksRemindersScreen(
                         }
                     }
                 } else {
-                    val filtered = categoryAndTagFilteredTasks.filter {
-                        when (taskFilter) {
-                            "OPEN" -> it.status != "DONE"
-                            else -> true
+                    val filtered = remember(categoryAndTagFilteredTasks, taskFilter) {
+                        categoryAndTagFilteredTasks.filter {
+                            when (taskFilter) {
+                                "OPEN" -> it.status != "DONE"
+                                else -> true
+                            }
                         }
                     }
 
                     LazyColumn(
+                        state = tasksListState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (filtered.isEmpty()) {
-                            item {
+                            item(key = "tasks_empty_state", contentType = "empty_state") {
                                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Column(
                                         modifier = Modifier.padding(18.dp),
@@ -387,7 +419,11 @@ fun TasksRemindersScreen(
                                 }
                             }
                         } else {
-                            items(filtered, key = { it.id }) { task ->
+                            items(
+                                items = filtered,
+                                key = { it.id },
+                                contentType = { "task_item_card" }
+                            ) { task ->
                                 TaskItemCard(
                                     task = task,
                                     categoryColor = resolveCategoryColor(task.category, categories),
@@ -470,21 +506,24 @@ fun TasksRemindersScreen(
                     }
                 }
 
-                val filteredReminders = reminders.filter { rem ->
-                    if (reminderFilter == "ACTIVE") {
-                        rem.state == "SCHEDULED" || rem.state == "SNOOZED" || rem.state == "MISSED"
-                    } else {
-                        rem.state == "DONE" || rem.state == "SKIPPED"
+                val filteredReminders = remember(reminders, reminderFilter) {
+                    reminders.filter { rem ->
+                        if (reminderFilter == "ACTIVE") {
+                            rem.state == "SCHEDULED" || rem.state == "SNOOZED" || rem.state == "MISSED"
+                        } else {
+                            rem.state == "DONE" || rem.state == "SKIPPED"
+                        }
                     }
                 }
 
                 LazyColumn(
+                    state = remindersListState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (filteredReminders.isEmpty()) {
-                        item {
+                        item(key = "reminders_empty_state", contentType = "empty_state") {
                             OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     text = if (reminderFilter == "DONE") {
@@ -499,7 +538,11 @@ fun TasksRemindersScreen(
                             }
                         }
                     } else {
-                        items(filteredReminders, key = { it.id }) { rem ->
+                        items(
+                            items = filteredReminders,
+                            key = { it.id },
+                            contentType = { "reminder_management_card" }
+                        ) { rem ->
                             ReminderManagementCard(
                                 reminder = rem,
                                 onDone = { onMarkReminderDone(rem.id) },

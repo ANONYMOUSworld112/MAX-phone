@@ -132,61 +132,97 @@ object GeminiDirectApiClient {
             )
         }
 
-        val body = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
-                )
-            )
-            put(
-                "tools",
-                JSONArray().put(JSONObject().put("google_search", JSONObject()))
-            )
+        val modelsToTry = buildList {
+            add(config.resolvedModelName)
+            if (DEFAULT_GEMINI_MODEL !in this) add(DEFAULT_GEMINI_MODEL)
+            if ("gemini-3.5-flash-lite" !in this) add("gemini-3.5-flash-lite")
         }
 
-        when (val rawResult = postGenerateContent(cleanKey, config.resolvedModelName, body)) {
-            is MaxResult.Failure -> rawResult
-            is MaxResult.Success -> {
-                val root = rawResult.data
-                val answerText = extractCandidateText(root)
-                if (answerText.isBlank()) {
-                    return@withContext MaxResult.Failure(MaxErrors.aiOfflineOrFailed("No search answer returned."))
-                }
-                val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
-                val groundingMeta = candidate?.optJSONObject("groundingMetadata")
-                val chunks = groundingMeta?.optJSONArray("groundingChunks")
-                val sources = mutableListOf<WebSource>()
-                if (chunks != null) {
-                    for (i in 0 until chunks.length()) {
-                        val web = chunks.optJSONObject(i)?.optJSONObject("web")
-                        val uri = web?.optString("uri", "")?.takeIf { it.isNotBlank() }
-                        if (uri != null) {
-                            val title = web.optString("title", "").takeIf { it.isNotBlank() } ?: uri
-                            sources.add(WebSource(title = title, uri = uri))
-                        }
-                    }
-                }
-                val queriesArr = groundingMeta?.optJSONArray("webSearchQueries")
-                val queries = mutableListOf<String>()
-                if (queriesArr != null) {
-                    for (i in 0 until queriesArr.length()) {
-                        val q = queriesArr.optString(i, "").trim()
-                        if (q.isNotBlank()) queries.add(q)
-                    }
-                }
-                MaxResult.Success(
-                    GroundedSearchResult(
-                        query = query,
-                        answerText = answerText,
-                        sources = sources.distinctBy { it.uri },
-                        searchQueries = queries
+        var lastFailure: MaxResult.Failure? = null
+        for (modelName in modelsToTry) {
+            val groundedBody = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
                     )
                 )
+                put(
+                    "tools",
+                    JSONArray().put(JSONObject().put("google_search", JSONObject()))
+                )
+            }
+
+            val groundedRes = postGenerateContent(cleanKey, modelName, groundedBody)
+            if (groundedRes is MaxResult.Success) {
+                val parsed = parseGroundedSearchResponse(query, groundedRes.data)
+                if (parsed != null) return@withContext MaxResult.Success(parsed)
+            } else if (groundedRes is MaxResult.Failure) {
+                lastFailure = groundedRes
+                val msg = groundedRes.error.userMessage.lowercase()
+                // If key is unauthorized or quota exhausted, fail immediately
+                if (msg.contains("invalid gemini api key") || msg.contains("unauthorized") || msg.contains("429")) {
+                    return@withContext groundedRes
+                }
+                // If grounding tool itself was rejected, retry this model without google_search tool
+                if (!msg.contains("not found")) {
+                    val plainBody = JSONObject().apply {
+                        put(
+                            "contents",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("role", "user")
+                                    .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                            )
+                        )
+                    }
+                    val plainRes = postGenerateContent(cleanKey, modelName, plainBody)
+                    if (plainRes is MaxResult.Success) {
+                        val parsed = parseGroundedSearchResponse(query, plainRes.data)
+                        if (parsed != null) return@withContext MaxResult.Success(parsed)
+                    } else if (plainRes is MaxResult.Failure) {
+                        lastFailure = plainRes
+                    }
+                }
             }
         }
+
+        lastFailure ?: MaxResult.Failure(MaxErrors.aiOfflineOrFailed("No search answer returned."))
+    }
+
+    private fun parseGroundedSearchResponse(query: String, root: JSONObject): GroundedSearchResult? {
+        val answerText = extractCandidateText(root)
+        if (answerText.isBlank()) return null
+        val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
+        val groundingMeta = candidate?.optJSONObject("groundingMetadata")
+        val chunks = groundingMeta?.optJSONArray("groundingChunks")
+        val sources = mutableListOf<WebSource>()
+        if (chunks != null) {
+            for (i in 0 until chunks.length()) {
+                val web = chunks.optJSONObject(i)?.optJSONObject("web")
+                val uri = web?.optString("uri", "")?.takeIf { it.isNotBlank() }
+                if (uri != null) {
+                    val title = web.optString("title", "").takeIf { it.isNotBlank() } ?: uri
+                    sources.add(WebSource(title = title, uri = uri))
+                }
+            }
+        }
+        val queriesArr = groundingMeta?.optJSONArray("webSearchQueries")
+        val queries = mutableListOf<String>()
+        if (queriesArr != null) {
+            for (i in 0 until queriesArr.length()) {
+                val q = queriesArr.optString(i, "").trim()
+                if (q.isNotBlank()) queries.add(q)
+            }
+        }
+        return GroundedSearchResult(
+            query = query,
+            answerText = answerText,
+            sources = sources.distinctBy { it.uri },
+            searchQueries = queries
+        )
     }
 
     suspend fun generateImage(
@@ -218,37 +254,67 @@ object GeminiDirectApiClient {
         }
         parts.put(JSONObject().put("text", prompt))
 
-        val body = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("parts", parts)
-                )
-            )
-            put(
-                "generationConfig",
-                JSONObject().put(
-                    "responseModalities",
-                    JSONArray().put("IMAGE")
-                )
-            )
+        val imageModelsToTry = buildList {
+            add(imageModelName)
+            if (DEFAULT_GEMINI_IMAGE_MODEL !in this) add(DEFAULT_GEMINI_IMAGE_MODEL)
+            if ("gemini-3.1-flash-lite-image" !in this) add("gemini-3.1-flash-lite-image")
+            if ("gemini-3-pro-image" !in this) add("gemini-3-pro-image")
         }
 
-        when (val res = postGenerateContent(cleanKey, imageModelName, body)) {
-            is MaxResult.Failure -> res
-            is MaxResult.Success -> {
-                val decoded = extractCandidateBitmap(res.data)
-                if (decoded == null) {
-                    MaxResult.Failure(
-                        MaxErrors.aiOfflineOrFailed("The image model returned no image. Try rephrasing your prompt.")
+        val modalityVariants = listOf(
+            JSONArray().put("TEXT").put("IMAGE"),
+            JSONArray().put("IMAGE")
+        )
+
+        var lastError: MaxResult.Failure? = null
+        for (modelName in imageModelsToTry) {
+            for (modalities in modalityVariants) {
+                val body = JSONObject().apply {
+                    put(
+                        "contents",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("parts", parts)
+                        )
                     )
-                } else {
-                    MaxResult.Success(decoded)
+                    put(
+                        "generationConfig",
+                        JSONObject().put("responseModalities", modalities)
+                    )
+                }
+
+                when (val res = postGenerateContent(cleanKey, modelName, body)) {
+                    is MaxResult.Success -> {
+                        val decoded = extractCandidateBitmap(res.data)
+                        if (decoded != null) {
+                            return@withContext MaxResult.Success(decoded)
+                        }
+                        val fallbackText = extractCandidateText(res.data)
+                        lastError = MaxResult.Failure(
+                            MaxErrors.aiOfflineOrFailed(
+                                fallbackText.ifBlank { "The image model returned no image. Try rephrasing your prompt." }
+                            )
+                        )
+                    }
+                    is MaxResult.Failure -> {
+                        lastError = res
+                        val msg = res.error.userMessage.lowercase()
+                        if (msg.contains("invalid gemini api key") || msg.contains("unauthorized") || msg.contains("429")) {
+                            return@withContext res
+                        }
+                        if (msg.contains("not found")) {
+                            // Skip second modality variant and try next supported model
+                            break
+                        }
+                    }
                 }
             }
         }
+
+        lastError ?: MaxResult.Failure(
+            MaxErrors.aiOfflineOrFailed("Could not generate an image right now. Check your connection or API key in Settings.")
+        )
     }
 
     suspend fun verifyApiKey(config: AiBackendConfig): MaxResult<String> =

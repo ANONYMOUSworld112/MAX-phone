@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -57,7 +57,10 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,6 +127,31 @@ fun SettingsPrivacyScreen(
     var profileResponseStyle by remember(preferences.profileResponseStyle) { mutableStateOf(preferences.profileResponseStyle) }
     var profileGoal by remember(preferences.profilePrimaryGoal) { mutableStateOf(preferences.profilePrimaryGoal) }
 
+    val listState = rememberLazyListState()
+    val modelRowState = rememberLazyListState()
+    val roleRowState = rememberLazyListState()
+    val styleRowState = rememberLazyListState()
+    val responseRowState = rememberLazyListState()
+    val digestPresetRowState = rememberLazyListState()
+
+    var visibleReceiptsLimit by remember { mutableIntStateOf(15) }
+    val shouldLoadMoreReceipts by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisibleIndex >= totalItems - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMoreReceipts, receipts.size) {
+        if (shouldLoadMoreReceipts && visibleReceiptsLimit < receipts.size) {
+            visibleReceiptsLimit = (visibleReceiptsLimit + 15).coerceAtMost(receipts.size)
+        }
+    }
+    val displayedReceipts = remember(receipts, visibleReceiptsLimit) {
+        receipts.take(visibleReceiptsLimit)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -144,6 +172,7 @@ fun SettingsPrivacyScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
@@ -151,7 +180,7 @@ fun SettingsPrivacyScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Account & Cloud Backup
-                item(key = "account_card") {
+                item(key = "account_card", contentType = "settings_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp)
@@ -262,7 +291,7 @@ fun SettingsPrivacyScreen(
                 }
 
                 // AI Engine & Personal Gemini API Key (No Google Login Required)
-                item(key = "api_key_card") {
+                item(key = "api_key_card", contentType = "settings_card") {
                     val usingPersonalKey = preferences.useCustomApiKey && preferences.customApiKeyConfigured
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -353,13 +382,16 @@ fun SettingsPrivacyScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                LazyRow(
+                                    state = modelRowState,
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    SUPPORTED_CUSTOM_GEMINI_MODELS.forEach { model ->
+                                    items(
+                                        items = SUPPORTED_CUSTOM_GEMINI_MODELS,
+                                        key = { it },
+                                        contentType = { "model_chip" }
+                                    ) { model ->
                                         FilterChip(
                                             selected = preferences.customGeminiModel == model,
                                             onClick = { onSetCustomGeminiModel(model) },
@@ -447,7 +479,7 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Personalization & AI Persona Card
-                item(key = "profile_persona_card") {
+                item(key = "profile_persona_card", contentType = "settings_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp),
@@ -486,13 +518,16 @@ fun SettingsPrivacyScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Your Role / Focus", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                LazyRow(
+                                    state = roleRowState,
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    USER_ROLE_OPTIONS.forEach { role ->
+                                    items(
+                                        items = USER_ROLE_OPTIONS,
+                                        key = { it },
+                                        contentType = { "role_chip" }
+                                    ) { role ->
                                         FilterChip(
                                             selected = profileRole == role,
                                             onClick = { profileRole = role },
@@ -504,13 +539,16 @@ fun SettingsPrivacyScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("How MAX Acts & Interacts", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                LazyRow(
+                                    state = styleRowState,
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    ASSISTANT_STYLE_OPTIONS.forEach { style ->
+                                    items(
+                                        items = ASSISTANT_STYLE_OPTIONS,
+                                        key = { it },
+                                        contentType = { "style_chip" }
+                                    ) { style ->
                                         FilterChip(
                                             selected = profileStyle == style,
                                             onClick = { profileStyle = style },
@@ -522,13 +560,16 @@ fun SettingsPrivacyScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Response Depth", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                LazyRow(
+                                    state = responseRowState,
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    RESPONSE_STYLE_OPTIONS.forEach { resp ->
+                                    items(
+                                        items = RESPONSE_STYLE_OPTIONS,
+                                        key = { it },
+                                        contentType = { "response_chip" }
+                                    ) { resp ->
                                         FilterChip(
                                             selected = profileResponseStyle == resp,
                                             onClick = { profileResponseStyle = resp },
@@ -563,8 +604,18 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Daily Digest Schedule & Delivery
-                item(key = "daily_digest_card") {
+                item(key = "daily_digest_card", contentType = "settings_card") {
                     val formattedTime = formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
+                    val presets = remember {
+                        listOf(
+                            8 to "8:00 AM",
+                            13 to "1:00 PM",
+                            18 to "6:00 PM",
+                            20 to "8:00 PM",
+                            21 to "9:00 PM",
+                            22 to "10:00 PM"
+                        )
+                    }
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp),
@@ -597,22 +648,17 @@ fun SettingsPrivacyScreen(
                                 tag = "toggle_daily_digest"
                             )
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                            LazyRow(
+                                state = digestPresetRowState,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val presets = listOf(
-                                    8 to "8:00 AM",
-                                    13 to "1:00 PM",
-                                    18 to "6:00 PM",
-                                    20 to "8:00 PM",
-                                    21 to "9:00 PM",
-                                    22 to "10:00 PM"
-                                )
-                                presets.forEach { (presetHour, label) ->
+                                items(
+                                    items = presets,
+                                    key = { it.first },
+                                    contentType = { "digest_preset_chip" }
+                                ) { (presetHour, label) ->
                                     FilterChip(
                                         selected = preferences.dailyDigestEnabled &&
                                             preferences.dailyDigestHour == presetHour &&
@@ -649,7 +695,7 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Privacy & Assistant Controls
-                item(key = "privacy_card") {
+                item(key = "privacy_card", contentType = "settings_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp)
@@ -705,7 +751,7 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Theme Selector
-                item(key = "theme_card") {
+                item(key = "theme_card", contentType = "settings_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp)
@@ -741,7 +787,7 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Platform Capability Registry & PHONEX Seam
-                item(key = "capabilities_card") {
+                item(key = "capabilities_card", contentType = "settings_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp)
@@ -798,7 +844,7 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Data Ownership: Export & Wipe
-                item(key = "data_ownership_card") {
+                item(key = "data_ownership_card", contentType = "settings_card") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         shape = RoundedCornerShape(18.dp)
@@ -842,14 +888,18 @@ fun SettingsPrivacyScreen(
                 }
 
                 // Action History Log
-                item(key = "settings_receipts_header") {
+                item(key = "settings_receipts_header", contentType = "section_header") {
                     Text("Action History & Undo Log (${receipts.size})", style = MaterialTheme.typography.titleMedium)
                 }
-                items(receipts.take(15), key = { it.operationId }) { receipt ->
+                items(
+                    items = displayedReceipts,
+                    key = { it.operationId },
+                    contentType = { "action_receipt" }
+                ) { receipt ->
                     ActionReceiptRow(receipt = receipt, onUndo = { onUndoOperation(receipt.operationId) })
                 }
 
-                item { Spacer(modifier = Modifier.height(20.dp)) }
+                item(key = "settings_bottom_spacer", contentType = "spacer") { Spacer(modifier = Modifier.height(20.dp)) }
             }
         }
     }

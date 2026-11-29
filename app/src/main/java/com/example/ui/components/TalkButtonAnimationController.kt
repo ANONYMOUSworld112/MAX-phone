@@ -13,9 +13,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import com.example.data.remote.GeminiLiveConnectionState
 import com.example.data.remote.GeminiLiveUiState
@@ -64,16 +66,18 @@ fun resolveTalkButtonState(
 }
 
 /**
- * Snapshot of animated visual values produced by [rememberTalkButtonAnimationController].
- * Drives smooth scaling, color morphing, halo glow, sonar rings, and orbital processing arcs.
+ * Zero-jank animated frame produced by [rememberTalkButtonAnimationController].
+ *
+ * Continuous motion states ([wavePhaseState], [radarProgressState], [orbitAngleState],
+ * [pulseFactorState]) are held as [State] objects so Canvas/graphicsLayer draw blocks read them
+ * strictly in the draw phase without triggering 60fps composition-phase recompositions.
+ * In IDLE state, no infinite animations run at all for silky-smooth scrolling.
  */
-@Immutable
-data class TalkButtonVisualFrame(
+@Stable
+class TalkButtonVisualFrame(
     val state: TalkButtonState,
-    val effectiveScale: Float,
     val stateScale: Float,
     val pressScale: Float,
-    val pulseFactor: Float,
     val coreColor: Color,
     val accentColor: Color,
     val deepColor: Color,
@@ -83,32 +87,50 @@ data class TalkButtonVisualFrame(
     val ringStrokeDp: Float,
     val listeningSonarAlpha: Float,
     val processingOrbitAlpha: Float,
-    val wavePhase: Float,
-    val radarProgress: Float,
+    val wavePhaseState: State<Float>,
+    val radarProgressState: State<Float>,
+    val orbitAngleState: State<Float>,
+    val rawPulseState: State<Float>,
+    val pulseAmplitude: Float
+) {
+    val pulseFactor: Float
+        get() = 1f + rawPulseState.value * pulseAmplitude
+
+    val effectiveScale: Float
+        get() = stateScale * pressScale * pulseFactor
+
+    val wavePhase: Float
+        get() = wavePhaseState.value
+
+    val radarProgress: Float
+        get() = radarProgressState.value
+
     val orbitAngleDegrees: Float
-)
+        get() = orbitAngleState.value
+}
 
 /**
  * State-driven animation controller for the Talk button.
  *
- * Uses Compose's [updateTransition] to coordinate smooth spring scaling and color
- * transitions across [TalkButtonState.IDLE], [TalkButtonState.LISTENING], and
- * [TalkButtonState.PROCESSING], paired with continuous phase animations for live
- * sonar waves and orbital processing arcs.
+ * Uses Compose's [updateTransition] for smooth spring scaling & color transitions across
+ * [TalkButtonState.IDLE], [TalkButtonState.LISTENING], and [TalkButtonState.PROCESSING].
+ * Only activates continuous phase animation when [animateContinuous] is true AND the button
+ * is actively Listening or Processing (not Idle/Paused), keeping scrolling buttery smooth.
  */
 @Composable
 fun rememberTalkButtonAnimationController(
     state: TalkButtonState,
     isPressed: Boolean,
     isPaused: Boolean = false,
-    pausedBaseColor: Color = Color(0xFF78909C)
+    pausedBaseColor: Color = Color(0xFF78909C),
+    animateContinuous: Boolean = true
 ): TalkButtonVisualFrame {
     val transition = updateTransition(
         targetState = state,
         label = "TalkButtonStateTransition"
     )
 
-    // Distinct luxury palettes per state:
+    // Distinct palettes per state:
     // Idle       -> Brushed Obsidian & Platinum Silver
     // Listening  -> Luminous Porcelain White & Sterling Silver
     // Processing -> Luxury Champagne Gold & Burnished Bronze
@@ -127,12 +149,12 @@ fun rememberTalkButtonAnimationController(
     val processingDeep = Color(0xFF2E2206)
     val processingHighlight = Color(0xFFFFF2C6)
 
-    val colorSpec = tween<Color>(durationMillis = 420, easing = FastOutSlowInEasing)
+    val colorSpec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
     val scaleSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioMediumBouncy,
         stiffness = Spring.StiffnessMediumLow
     )
-    val floatTween = tween<Float>(durationMillis = 360, easing = FastOutSlowInEasing)
+    val floatTween = tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
 
     val coreColor by transition.animateColor(
         transitionSpec = { colorSpec },
@@ -188,8 +210,8 @@ fun rememberTalkButtonAnimationController(
     ) { target ->
         when (target) {
             TalkButtonState.IDLE -> 1.00f
-            TalkButtonState.LISTENING -> 1.11f
-            TalkButtonState.PROCESSING -> 0.96f
+            TalkButtonState.LISTENING -> 1.09f
+            TalkButtonState.PROCESSING -> 0.97f
         }
     }
 
@@ -197,11 +219,11 @@ fun rememberTalkButtonAnimationController(
         transitionSpec = { floatTween },
         label = "talkGlowAlpha"
     ) { target ->
-        if (isPaused) 0.16f
+        if (isPaused) 0.14f
         else when (target) {
-            TalkButtonState.IDLE -> 0.24f
-            TalkButtonState.LISTENING -> 0.48f
-            TalkButtonState.PROCESSING -> 0.42f
+            TalkButtonState.IDLE -> 0.22f
+            TalkButtonState.LISTENING -> 0.45f
+            TalkButtonState.PROCESSING -> 0.40f
         }
     }
 
@@ -210,9 +232,9 @@ fun rememberTalkButtonAnimationController(
         label = "talkRingStroke"
     ) { target ->
         when (target) {
-            TalkButtonState.IDLE -> 1.8f
-            TalkButtonState.LISTENING -> 3.0f
-            TalkButtonState.PROCESSING -> 3.4f
+            TalkButtonState.IDLE -> 1.6f
+            TalkButtonState.LISTENING -> 2.8f
+            TalkButtonState.PROCESSING -> 3.2f
         }
     }
 
@@ -221,8 +243,8 @@ fun rememberTalkButtonAnimationController(
         label = "talkListeningSonarAlpha"
     ) { target ->
         when (target) {
-            TalkButtonState.IDLE -> 0.30f
-            TalkButtonState.LISTENING -> 1.00f
+            TalkButtonState.IDLE -> 0.0f
+            TalkButtonState.LISTENING -> 1.0f
             TalkButtonState.PROCESSING -> 0.0f
         }
     }
@@ -239,7 +261,7 @@ fun rememberTalkButtonAnimationController(
     }
 
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1.0f,
+        targetValue = if (isPressed) 0.92f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -251,69 +273,79 @@ fun rememberTalkButtonAnimationController(
         transitionSpec = { floatTween },
         label = "talkPulseAmplitude"
     ) { target ->
-        if (isPaused) 0.01f
+        if (isPaused) 0f
         else when (target) {
-            TalkButtonState.IDLE -> 0.025f
-            TalkButtonState.LISTENING -> 0.070f
-            TalkButtonState.PROCESSING -> 0.045f
+            TalkButtonState.IDLE -> 0f
+            TalkButtonState.LISTENING -> 0.055f
+            TalkButtonState.PROCESSING -> 0.035f
         }
     }
 
-    val infinite = rememberInfiniteTransition(label = "talkButtonInfinite")
-    val wavePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "talkWavePhase"
-    )
-    val radarProgress by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "talkRadarProgress"
-    )
-    val orbitAngleDegrees by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "talkOrbitAngle"
-    )
-    val rawPulse: State<Float> = infinite.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "talkRawPulse"
-    )
+    val staticZero = remember { mutableFloatStateOf(0f) }
+    val runActiveLoop = animateContinuous && !isPaused && state != TalkButtonState.IDLE
 
-    val pulseFactor = 1f + rawPulse.value * pulseAmplitude
-    val effectiveScale = stateScale * pressScale * pulseFactor
+    val wavePhaseState: State<Float>
+    val radarProgressState: State<Float>
+    val orbitAngleState: State<Float>
+    val rawPulseState: State<Float>
+
+    if (runActiveLoop) {
+        val infinite = rememberInfiniteTransition(label = "talkButtonInfinite")
+        wavePhaseState = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "talkWavePhase"
+        )
+        radarProgressState = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "talkRadarProgress"
+        )
+        orbitAngleState = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "talkOrbitAngle"
+        )
+        rawPulseState = infinite.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "talkRawPulse"
+        )
+    } else {
+        wavePhaseState = staticZero
+        radarProgressState = staticZero
+        orbitAngleState = staticZero
+        rawPulseState = staticZero
+    }
 
     val borderColor = accentColor.copy(
         alpha = when (state) {
-            TalkButtonState.IDLE -> 0.28f
-            TalkButtonState.LISTENING -> 0.72f
-            TalkButtonState.PROCESSING -> 0.74f
+            TalkButtonState.IDLE -> 0.24f
+            TalkButtonState.LISTENING -> 0.68f
+            TalkButtonState.PROCESSING -> 0.70f
         }
     )
 
     return TalkButtonVisualFrame(
         state = state,
-        effectiveScale = effectiveScale,
         stateScale = stateScale,
         pressScale = pressScale,
-        pulseFactor = pulseFactor,
         coreColor = coreColor,
         accentColor = accentColor,
         deepColor = deepColor,
@@ -323,8 +355,10 @@ fun rememberTalkButtonAnimationController(
         ringStrokeDp = ringStrokeDp,
         listeningSonarAlpha = listeningSonarAlpha,
         processingOrbitAlpha = processingOrbitAlpha,
-        wavePhase = wavePhase,
-        radarProgress = radarProgress,
-        orbitAngleDegrees = orbitAngleDegrees
+        wavePhaseState = wavePhaseState,
+        radarProgressState = radarProgressState,
+        orbitAngleState = orbitAngleState,
+        rawPulseState = rawPulseState,
+        pulseAmplitude = pulseAmplitude
     )
 }

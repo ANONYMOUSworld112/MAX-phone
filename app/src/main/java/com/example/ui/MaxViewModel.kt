@@ -2562,12 +2562,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     fun askGoogleSearch(query: String) {
         val clean = query.trim()
         if (clean.isBlank()) return
-        if (!preferences.value.aiConsentGranted) {
+        val apiConfig = currentAiBackendConfig()
+        if (!preferences.value.aiConsentGranted && !apiConfig.isCustomKeyActive) {
             _webSearchState.value = WebSearchUiState.Error(clean, MaxErrors.aiConsentRequired().userMessage)
             return
         }
         if (!capabilities.isOnline()) {
-            _webSearchState.value = WebSearchUiState.Error(clean, "You are offline. Connect to the internet to run Google Search Grounding.")
+            _webSearchState.value = WebSearchUiState.Error(clean, "You are offline. Connect to the internet to run Web Search.")
             return
         }
 
@@ -2651,7 +2652,8 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             _imageStudioState.value = state.copy(errorMessage = "Pick a photo from your device first to edit it.")
             return
         }
-        if (!preferences.value.aiConsentGranted) {
+        val apiConfig = currentAiBackendConfig()
+        if (!preferences.value.aiConsentGranted && !apiConfig.isCustomKeyActive) {
             _imageStudioState.value = state.copy(errorMessage = MaxErrors.aiConsentRequired().userMessage)
             return
         }
@@ -2766,7 +2768,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         activityMonitorJob = viewModelScope.launch {
             while (true) {
                 evaluateMonitoredActivities()
-                delay(1_000L)
+                val now = System.currentTimeMillis()
+                val hasFastCountdown = _focusState.value.isRunning ||
+                    _activityMonitorState.value.activeItems.any { item ->
+                        val target = item.targetAtUtc
+                        target != null && (target - now) in -60_000L..120_000L
+                    }
+                delay(if (hasFastCountdown) 1_000L else 10_000L)
             }
         }
     }
@@ -2935,10 +2943,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             )
         )
 
-        _activityMonitorState.value = _activityMonitorState.value.copy(
-            activeItems = sorted,
-            lastTickUtc = now
-        )
+        val current = _activityMonitorState.value
+        if (current.activeItems != sorted) {
+            _activityMonitorState.value = current.copy(
+                activeItems = sorted,
+                lastTickUtc = now
+            )
+        }
     }
 
     private fun announceTimelyReminder(

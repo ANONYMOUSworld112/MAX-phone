@@ -141,6 +141,7 @@ class GeminiLiveController(
     private var currentTimezoneId: String = TimeZone.getDefault().id
     private val sessionHistory = mutableListOf<Pair<String, String>>() // ("user"|"model", text)
     private var consecutiveErrorCount = 0
+    private val recentSpokenReplies = ArrayDeque<String>(3)
     @Volatile
     private var lastSpokenReplyText: String = ""
     @Volatile
@@ -177,6 +178,7 @@ class GeminiLiveController(
         consecutiveErrorCount = 0
         lastSpokenReplyText = ""
         lastSpokenFinishedAtUtc = 0L
+        synchronized(recentSpokenReplies) { recentSpokenReplies.clear() }
         currentTimezoneId = timezoneId
         sessionHistory.clear()
 
@@ -283,8 +285,8 @@ class GeminiLiveController(
             errorMessage = null
         )
 
-        // Wait a short acoustic settling pause after halting TTS so speaker tail never loops back into mic
-        scheduleAutoRelisten(generation, delayMs = if (wasInterruptingReply) 280L else 60L)
+        // Wait for acoustic speaker tail to fully decay after halting TTS so it never loops back into mic
+        scheduleAutoRelisten(generation, delayMs = if (wasInterruptingReply) 450L else 80L)
     }
 
     fun switchToListeningMode() {
@@ -360,9 +362,9 @@ class GeminiLiveController(
     private fun beginListeningTurn() {
         if (_uiState.value.connectionState != GeminiLiveConnectionState.LIVE) return
 
-        // Hard guard: never open the microphone while TTS is still actively speaking
-        if (_uiState.value.isModelSpeaking || speechController.speechState.value.isSpeaking) {
-            scheduleAutoRelisten(turnGeneration.get(), delayMs = 550L)
+        // Hard guard: never open the microphone while TTS is still actively speaking or draining
+        if (_uiState.value.isModelSpeaking || speechController.isTtsAudioStillActive()) {
+            scheduleAutoRelisten(turnGeneration.get(), delayMs = 900L)
             return
         }
 
@@ -380,9 +382,12 @@ class GeminiLiveController(
         speechController.startListening(
             onPartialResult = { partial ->
                 if (generation != turnGeneration.get()) return@startListening
-                if (_uiState.value.isModelSpeaking || speechController.speechState.value.isSpeaking) return@startListening
-                val elapsedMs = System.currentTimeMillis() - lastSpokenFinishedAtUtc
-                if (isLikelySelfEcho(partial, lastSpokenReplyText, elapsedMs)) {
+                if (_uiState.value.isModelSpeaking || speechController.isTtsAudioStillActive()) return@startListening
+                val elapsedMs = minOf(
+                    System.currentTimeMillis() - lastSpokenFinishedAtUtc,
+                    speechController.millisSinceLastTtsEnded()
+                )
+                if (isEchoAgainstRecentReplies(partial, elapsedMs)) {
                     return@startListening
                 }
                 if (_uiState.value.connectionState == GeminiLiveConnectionState.LIVE) {
@@ -394,17 +399,20 @@ class GeminiLiveController(
             },
             onFinalResult = { spoken ->
                 if (generation != turnGeneration.get()) return@startListening
-                if (_uiState.value.isModelSpeaking || speechController.speechState.value.isSpeaking) {
+                if (_uiState.value.isModelSpeaking || speechController.isTtsAudioStillActive()) {
                     return@startListening
                 }
-                val elapsedMs = System.currentTimeMillis() - lastSpokenFinishedAtUtc
-                if (isLikelySelfEcho(spoken, lastSpokenReplyText, elapsedMs)) {
+                val elapsedMs = minOf(
+                    System.currentTimeMillis() - lastSpokenFinishedAtUtc,
+                    speechController.millisSinceLastTtsEnded()
+                )
+                if (isEchoAgainstRecentReplies(spoken, elapsedMs)) {
                     Log.d(LIVE_TAG, "Suppressed acoustic self-echo transcript: ${spoken.take(80)}")
                     _uiState.value = _uiState.value.copy(
                         liveInputDraft = "",
                         statusHint = "Listening… speak whenever you're ready"
                     )
-                    scheduleAutoRelisten(generation, delayMs = 420L)
+                    scheduleAutoRelisten(generation, delayMs = 520L)
                     return@startListening
                 }
                 consecutiveErrorCount = 0
@@ -619,6 +627,12 @@ class GeminiLiveController(
                         sessionTurnCount++
 
                         lastSpokenReplyText = spokenReply
+                        synchronized(recentSpokenReplies) {
+                            recentSpokenReplies.addLast(spokenReply)
+                            while (recentSpokenReplies.size > 2) {
+                                recentSpokenReplies.removeFirst()
+                            }
+                        }
                         speechController.stopListening()
                         speechController.stopBargeInMonitor()
 
@@ -628,7 +642,7 @@ class GeminiLiveController(
                             isModelSpeaking = true,
                             isInterrupted = false,
                             liveOutputDraft = spokenReply,
-                            statusHint = "Speaking… tap orb or Interrupt to jump in",
+                            statusHint = "Speaking… tap orb to interrupt",
                             errorMessage = null
                         )
 
@@ -636,7 +650,7 @@ class GeminiLiveController(
                         // so built-in loudspeaker TTS audio NEVER leaks into the mic and responds to itself.
                         if (getHandsFreeBargeInEnabled()) {
                             speechController.startBargeInMonitor(
-                                graceDelayMs = 650L,
+                                graceDelayMs = 800L,
                                 requireHeadsetForTtsEchoSafety = true
                             ) {
                                 if (generation == turnGeneration.get() &&
@@ -659,8 +673,8 @@ class GeminiLiveController(
                                     liveInputDraft = "",
                                     statusHint = "Listening…"
                                 )
-                                // Wait 550ms after TTS finishes so speaker hardware buffer & room echo fully decay
-                                scheduleAutoRelisten(generation, delayMs = 550L)
+                                // Wait 1150ms after TTS finishes so speaker hardware buffer & room reverb fully decay
+                                scheduleAutoRelisten(generation, delayMs = 1_150L)
                             }
                         }
                     }
@@ -920,28 +934,44 @@ class GeminiLiveController(
             lastSpokenReply: String,
             elapsedSinceTtsFinishedMs: Long
         ): Boolean {
-            if (elapsedSinceTtsFinishedMs !in 0L..6_500L) return false
+            if (elapsedSinceTtsFinishedMs !in 0L..8_500L) return false
             val heardClean = normalizeEchoText(heardText)
             val spokenClean = normalizeEchoText(lastSpokenReply)
-            if (heardClean.length < 3 || spokenClean.length < 3) return false
+            if (heardClean.length < 2 || spokenClean.length < 3) return false
 
             if (spokenClean.contains(heardClean) || heardClean.contains(spokenClean)) {
                 return true
             }
 
             val heardTokens = heardClean.split(" ").filter { it.length >= 2 }
-            val spokenTokens = spokenClean.split(" ").filter { it.length >= 2 }.toSet()
+            val spokenTokens = spokenClean.split(" ").filter { it.length >= 2 }
             if (heardTokens.isEmpty() || spokenTokens.isEmpty()) return false
+            val spokenSet = spokenTokens.toSet()
 
-            val overlapCount = heardTokens.count { it in spokenTokens }
+            // Count exact matches plus close prefix matches (handles ASR slight phonetic drift on speaker echo)
+            val overlapCount = heardTokens.count { ht ->
+                ht in spokenSet || (ht.length >= 4 && spokenTokens.any { st ->
+                    st.length >= 4 && (st.startsWith(ht.take(4)) || ht.startsWith(st.take(4)))
+                })
+            }
             val ratio = overlapCount.toDouble() / heardTokens.size.toDouble()
-            return ratio >= 0.55
+            val threshold = if (elapsedSinceTtsFinishedMs <= 3_500L) 0.45 else 0.55
+            return ratio >= threshold
         }
 
         private fun normalizeEchoText(raw: String): String =
             raw.lowercase(Locale.US)
+                .replace("p.m.", "pm")
+                .replace("a.m.", "am")
+                .replace(":00", "")
                 .replace(Regex("[^a-z0-9\\s]"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
+    }
+
+    private fun isEchoAgainstRecentReplies(heardText: String, elapsedMs: Long): Boolean {
+        if (isLikelySelfEcho(heardText, lastSpokenReplyText, elapsedMs)) return true
+        val snapshot = synchronized(recentSpokenReplies) { recentSpokenReplies.toList() }
+        return snapshot.any { reply -> isLikelySelfEcho(heardText, reply, elapsedMs) }
     }
 }

@@ -40,9 +40,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -205,11 +206,15 @@ fun CommandHomeScreen(
     var showTextComposer by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
+    val capabilitiesRowState = rememberLazyListState()
+    val startersRowState = rememberLazyListState()
     val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val isLiveActive = liveState.connectionState == GeminiLiveConnectionState.LIVE ||
         liveState.connectionState == GeminiLiveConnectionState.PAUSED ||
         liveState.connectionState == GeminiLiveConnectionState.CONNECTING
+
+    val displayedReceipts = remember(recentReceipts) { recentReceipts.take(4) }
 
     LaunchedEffect(liveState.connectionState, liveState.sessionStartedAtUtc) {
         if (liveState.connectionState == GeminiLiveConnectionState.LIVE && liveState.sessionStartedAtUtc > 0L) {
@@ -223,7 +228,7 @@ fun CommandHomeScreen(
     }
 
     LaunchedEffect(liveState.transcripts.size) {
-        if (liveState.transcripts.isNotEmpty()) {
+        if (liveState.transcripts.isNotEmpty() && !listState.isScrollInProgress) {
             listState.animateScrollToItem(index = 1)
         }
     }
@@ -257,7 +262,7 @@ fun CommandHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // State-Driven Interactive Talk Stage (Idle / Listening / Processing)
-                item(key = "gemini_live_stage") {
+                item(key = "gemini_live_stage", contentType = "live_stage") {
                     InteractiveVoiceAssistantStage(
                         liveState = liveState,
                         speechState = speechState,
@@ -274,8 +279,21 @@ fun CommandHomeScreen(
                     )
                 }
 
+                // Beginner-Friendly 2x2 Quick Action Cards (Web Search, Image Studio, Tasks & Reminders, AI Memory)
+                item(key = "beginner_quick_actions", contentType = "quick_actions_grid") {
+                    BeginnerQuickActionsGrid(
+                        activeTaskAndReminderCount = activityMonitor.activeItems.size,
+                        learnedMemoryCount = learnedMemoryCount,
+                        isLearningNow = isLearningNow,
+                        onOpenWebSearch = onOpenWebSearch,
+                        onOpenImageStudio = onOpenImageStudio,
+                        onOpenTasks = onOpenManualTasks,
+                        onOpenAiMemory = onOpenAiMemory
+                    )
+                }
+
                 // Real-Time App-Wide Activity Monitor, Countdowns & Completed Flags
-                item(key = "live_activity_monitor") {
+                item(key = "live_activity_monitor", contentType = "activity_monitor_card") {
                     LiveActivityMonitorCard(
                         monitorState = activityMonitor,
                         onToggleMonitoring = onToggleMonitoring,
@@ -288,72 +306,77 @@ fun CommandHomeScreen(
                 }
 
                 // Adaptive Memory & AI Capabilities Quick Strip
-                item(key = "ai_capabilities_strip") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                item(key = "ai_capabilities_strip", contentType = "capabilities_strip") {
+                    LazyRow(
+                        state = capabilitiesRowState,
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AssistChip(
-                            onClick = onOpenAiMemory,
-                            label = {
-                                Text(
+                        item(key = "cap_memory_pill", contentType = "capability_chip") {
+                            AssistChip(
+                                onClick = onOpenAiMemory,
+                                label = {
+                                    Text(
+                                        if (isLearningNow) {
+                                            "Learning from chat..."
+                                        } else {
+                                            "Self-Learning • $learnedMemoryCount insight${if (learnedMemoryCount == 1) "" else "s"}"
+                                        },
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
                                     if (isLearningNow) {
-                                        "Learning from chat..."
+                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                                     } else {
-                                        "Self-Learning • $learnedMemoryCount insight${if (learnedMemoryCount == 1) "" else "s"}"
-                                    },
-                                    maxLines = 1
-                                )
-                            },
-                            leadingIcon = {
-                                if (isLearningNow) {
-                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                                } else {
+                                        Icon(
+                                            Icons.Rounded.Psychology,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("home_memory_pill")
+                            )
+                        }
+                        item(key = "cap_web_search_chip", contentType = "capability_chip") {
+                            AssistChip(
+                                onClick = onOpenWebSearch,
+                                label = { Text("Google Search", maxLines = 1) },
+                                leadingIcon = {
                                     Icon(
-                                        Icons.Rounded.Psychology,
+                                        Icons.Rounded.TravelExplore,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(17.dp)
                                     )
-                                }
-                            },
-                            modifier = Modifier.testTag("home_memory_pill")
-                        )
-                        AssistChip(
-                            onClick = onOpenWebSearch,
-                            label = { Text("Google Search", maxLines = 1) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.TravelExplore,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            },
-                            modifier = Modifier.testTag("home_web_search_chip")
-                        )
-                        AssistChip(
-                            onClick = onOpenImageStudio,
-                            label = { Text("Image Studio", maxLines = 1) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.AutoFixHigh,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            },
-                            modifier = Modifier.testTag("home_image_studio_chip")
-                        )
+                                },
+                                modifier = Modifier.testTag("home_web_search_chip")
+                            )
+                        }
+                        item(key = "cap_image_studio_chip", contentType = "capability_chip") {
+                            AssistChip(
+                                onClick = onOpenImageStudio,
+                                label = { Text("Image Studio", maxLines = 1) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.AutoFixHigh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                },
+                                modifier = Modifier.testTag("home_image_studio_chip")
+                            )
+                        }
                     }
                 }
 
                 // Live Error Card
                 if (liveState.errorMessage != null) {
-                    item(key = "live_error_card") {
+                    item(key = "live_error_card", contentType = "error_card") {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                             shape = RoundedCornerShape(18.dp)
@@ -399,14 +422,18 @@ fun CommandHomeScreen(
 
                 // Live Conversation Transcript & Executed Tool Receipts
                 if (liveState.transcripts.isNotEmpty()) {
-                    item(key = "live_transcript_header") {
+                    item(key = "live_transcript_header", contentType = "section_header") {
                         Text(
                             text = "Live Conversation",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    items(liveState.transcripts, key = { it.id }) { turn ->
+                    items(
+                        items = liveState.transcripts,
+                        key = { it.id },
+                        contentType = { "transcript_bubble_${it.speaker.name}" }
+                    ) { turn ->
                         LiveTranscriptBubble(
                             item = turn,
                             onUndo = { opId -> onUndoOperation(opId) }
@@ -414,20 +441,23 @@ fun CommandHomeScreen(
                     }
                 } else if (!isLiveActive && stage is CommandStage.Idle) {
                     // Quick Voice / Tap Starter Prompts
-                    item(key = "live_starters") {
+                    item(key = "live_starters", contentType = "starter_prompts") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Try asking MAX Live",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                            LazyRow(
+                                state = startersRowState,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                liveStarterPrompts.forEachIndexed { idx, prompt ->
+                                itemsIndexed(
+                                    items = liveStarterPrompts,
+                                    key = { idx, _ -> "starter_$idx" },
+                                    contentType = { _, _ -> "starter_prompt_chip" }
+                                ) { idx, prompt ->
                                     AssistChip(
                                         onClick = {
                                             showTextComposer = true
@@ -452,7 +482,7 @@ fun CommandHomeScreen(
 
                 // Structured Text/Voice Command Stage (Listening / Preview / Processing / Result / Error)
                 if (stage !is CommandStage.Idle) {
-                    item(key = "structured_stage_panel") {
+                    item(key = "structured_stage_panel", contentType = "command_stage_panel") {
                         StructuredCommandStagePanel(
                             stage = stage,
                             partialVoiceText = speechState.partialTranscript,
@@ -473,20 +503,26 @@ fun CommandHomeScreen(
                 }
 
                 // Recent Action Receipts Strip (when idle & user has history)
-                if (!isLiveActive && recentReceipts.isNotEmpty()) {
-                    item(key = "recent_actions_header") {
+                if (!isLiveActive && displayedReceipts.isNotEmpty()) {
+                    item(key = "recent_actions_header", contentType = "section_header") {
                         Text(
                             text = "Recent Actions (${recentReceipts.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    items(recentReceipts.take(4), key = { it.operationId }) { receipt ->
+                    items(
+                        items = displayedReceipts,
+                        key = { it.operationId },
+                        contentType = { "action_receipt_row" }
+                    ) { receipt ->
                         ActionReceiptRow(receipt = receipt, onUndo = { onUndoOperation(receipt.operationId) })
                     }
                 }
 
-                item { Spacer(modifier = Modifier.height(12.dp)) }
+                item(key = "home_bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
             }
 
             // Expandable Text Input Bar — positioned cleanly above the keyboard with proper top label spacing
@@ -898,33 +934,33 @@ private fun InteractiveVoiceAssistantStage(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(176.dp)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val baseR = size.minDimension * 0.285f * anim.effectiveScale
+                    val baseR = size.minDimension * 0.31f * anim.effectiveScale
 
                     // 1. Ambient radial halo that morphs smoothly with state color & scale
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 anim.coreColor.copy(alpha = anim.glowAlpha),
-                                anim.accentColor.copy(alpha = anim.glowAlpha * 0.45f),
+                                anim.accentColor.copy(alpha = anim.glowAlpha * 0.42f),
                                 Color.Transparent
                             ),
                             center = center,
-                            radius = size.minDimension * 0.56f * anim.stateScale
+                            radius = size.minDimension * 0.54f * anim.stateScale
                         ),
-                        radius = size.minDimension * 0.56f * anim.stateScale,
+                        radius = size.minDimension * 0.54f * anim.stateScale,
                         center = center
                     )
 
-                    // 2. Idle & Listening expanding sonar radar rings (cross-fades smoothly via listeningSonarAlpha)
+                    // 2. Listening expanding sonar radar rings (runs only when active, zero idle overhead)
                     if (anim.listeningSonarAlpha > 0.01f) {
-                        for (ring in 0 until 3) {
-                            val t = (anim.radarProgress + ring / 3f) % 1f
-                            val radius = baseR * 0.94f + t * (size.minDimension * 0.34f)
-                            val alpha = (1f - t) * 0.65f * anim.listeningSonarAlpha
+                        for (ring in 0 until 2) {
+                            val t = (anim.radarProgress + ring / 2f) % 1f
+                            val radius = baseR * 0.94f + t * (size.minDimension * 0.32f)
+                            val alpha = (1f - t) * 0.62f * anim.listeningSonarAlpha
                             drawCircle(
                                 color = (if (ring % 2 == 0) anim.coreColor else anim.accentColor).copy(alpha = alpha),
                                 radius = radius,
@@ -932,33 +968,31 @@ private fun InteractiveVoiceAssistantStage(
                                 style = Stroke(width = anim.ringStrokeDp.dp.toPx())
                             )
                         }
-                        // Orbiting sound-pickup nodes in Listening state
                         val dotCount = 6
-                        val orbitR = baseR * 1.18f
+                        val orbitR = baseR * 1.16f
                         for (d in 0 until dotCount) {
                             val angle = anim.wavePhase + d * (2f * PI.toFloat() / dotCount)
                             val dx = center.x + cos(angle) * orbitR
                             val dy = center.y + sin(angle) * orbitR
                             drawCircle(
-                                color = anim.accentColor.copy(alpha = 0.85f * anim.listeningSonarAlpha),
-                                radius = (if (isListeningVisual) 4.dp else 2.2.dp).toPx(),
+                                color = anim.accentColor.copy(alpha = 0.82f * anim.listeningSonarAlpha),
+                                radius = (if (isListeningVisual) 3.5.dp else 2.dp).toPx(),
                                 center = Offset(dx, dy)
                             )
                         }
                     }
 
-                    // 3. Processing orbital sweep arcs & harmonic ribbons (cross-fades via processingOrbitAlpha)
+                    // 3. Processing orbital sweep arcs (clean & lightweight)
                     if (anim.processingOrbitAlpha > 0.01f) {
-                        val orbitRadius = baseR * 1.24f
+                        val orbitRadius = baseR * 1.22f
                         val arcTopLeft = Offset(center.x - orbitRadius, center.y - orbitRadius)
                         val arcSize = Size(orbitRadius * 2f, orbitRadius * 2f)
 
-                        // Primary orbital spinner arc
                         drawArc(
                             brush = Brush.sweepGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    anim.coreColor.copy(alpha = 0.92f * anim.processingOrbitAlpha),
+                                    anim.coreColor.copy(alpha = 0.90f * anim.processingOrbitAlpha),
                                     anim.accentColor.copy(alpha = 0.95f * anim.processingOrbitAlpha)
                                 ),
                                 center = center
@@ -968,45 +1002,19 @@ private fun InteractiveVoiceAssistantStage(
                             useCenter = false,
                             topLeft = arcTopLeft,
                             size = arcSize,
-                            style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
                         )
 
-                        // Counter-rotating inner orbital arc
-                        val innerOrbitR = baseR * 1.08f
+                        val innerOrbitR = baseR * 1.07f
                         drawArc(
-                            color = anim.highlightColor.copy(alpha = 0.78f * anim.processingOrbitAlpha),
+                            color = anim.highlightColor.copy(alpha = 0.75f * anim.processingOrbitAlpha),
                             startAngle = -anim.orbitAngleDegrees * 1.35f,
                             sweepAngle = 115f,
                             useCenter = false,
                             topLeft = Offset(center.x - innerOrbitR, center.y - innerOrbitR),
                             size = Size(innerOrbitR * 2f, innerOrbitR * 2f),
-                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                         )
-
-                        // Subtle harmonic processing wave ribbons behind orb
-                        val ribbonAmplitude = size.height * 0.12f * anim.processingOrbitAlpha
-                        listOf(
-                            anim.coreColor.copy(alpha = 0.50f * anim.processingOrbitAlpha),
-                            anim.accentColor.copy(alpha = 0.45f * anim.processingOrbitAlpha)
-                        ).forEachIndexed { layer, ribbonColor ->
-                            val path = Path()
-                            val steps = 40
-                            val freq = 2.6f + layer * 0.8f
-                            for (i in 0..steps) {
-                                val fraction = i.toFloat() / steps.toFloat()
-                                val x = fraction * size.width
-                                val env = sin(fraction * PI).toFloat()
-                                val yOffset = sin(fraction * PI.toFloat() * freq + anim.wavePhase * (1.8f + layer * 0.5f) + layer) *
-                                    ribbonAmplitude * env
-                                val y = center.y + yOffset
-                                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                            }
-                            drawPath(
-                                path = path,
-                                color = ribbonColor,
-                                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
                     }
 
                     // 4. Core iridescent talk orb driven smoothly by controller colors & scale
@@ -1251,6 +1259,128 @@ private fun InteractiveVoiceAssistantStage(
 }
 
 @Composable
+private fun BeginnerQuickActionsGrid(
+    activeTaskAndReminderCount: Int,
+    learnedMemoryCount: Int,
+    isLearningNow: Boolean,
+    onOpenWebSearch: () -> Unit,
+    onOpenImageStudio: () -> Unit,
+    onOpenTasks: () -> Unit,
+    onOpenAiMemory: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Quick Actions",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            QuickActionCard(
+                icon = Icons.Rounded.TravelExplore,
+                title = "AI Web Search",
+                subtitle = "Live Google answers",
+                onClick = onOpenWebSearch,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_card_web_search")
+            )
+            QuickActionCard(
+                icon = Icons.Rounded.AutoFixHigh,
+                title = "Image Studio",
+                subtitle = "Create & edit photos",
+                onClick = onOpenImageStudio,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_card_image_studio")
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            QuickActionCard(
+                icon = Icons.Rounded.TaskAlt,
+                title = "Tasks & Reminders",
+                subtitle = "$activeTaskAndReminderCount active items",
+                onClick = onOpenTasks,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_card_tasks")
+            )
+            QuickActionCard(
+                icon = Icons.Rounded.Psychology,
+                title = "AI Memory",
+                subtitle = if (isLearningNow) "Learning..." else "$learnedMemoryCount saved insights",
+                onClick = onOpenAiMemory,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_card_memory")
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LiveActivityMonitorCard(
     monitorState: ActivityMonitorState,
     onToggleMonitoring: (Boolean) -> Unit,
@@ -1260,16 +1390,7 @@ private fun LiveActivityMonitorCard(
     onDismissCompleted: (String) -> Unit,
     onOpenTasks: () -> Unit
 ) {
-    val activePulse = rememberInfiniteTransition(label = "monitorRadarDot")
-    val dotAlpha by activePulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "monitorDotAlpha"
-    )
+    val dotAlpha = if (monitorState.isEnabled) 1f else 0.4f
     val completedGreen = Color(0xFF10B981)
     var showAllActive by remember { mutableStateOf(false) }
 
@@ -1623,7 +1744,8 @@ private fun GeminiLiveControlDock(
         state = talkButtonState,
         isPressed = dockPressed,
         isPaused = connectionState == GeminiLiveConnectionState.PAUSED,
-        pausedBaseColor = MaterialTheme.colorScheme.outline
+        pausedBaseColor = MaterialTheme.colorScheme.outline,
+        animateContinuous = false
     )
 
     Surface(

@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,7 +50,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -104,28 +109,44 @@ fun VaultScreen(
     onDeleteVocabulary: (String) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    val tabsRowState = rememberLazyListState()
+    val ideasListState = rememberLazyListState()
+    val notesListState = rememberLazyListState()
+    val vocabListState = rememberLazyListState()
 
-    val q = searchQuery.trim().lowercase()
-    val filteredMemories = if (q.isBlank()) memories else memories.filter {
-        it.fact.lowercase().contains(q) || it.category.lowercase().contains(q) || it.evidenceSummary.lowercase().contains(q)
+    val q = remember(searchQuery) { searchQuery.trim().lowercase() }
+    val filteredMemories = remember(memories, q) {
+        if (q.isBlank()) memories else memories.filter {
+            it.fact.lowercase().contains(q) || it.category.lowercase().contains(q) || it.evidenceSummary.lowercase().contains(q)
+        }
     }
-    val filteredTurns = if (q.isBlank()) conversationTurns else conversationTurns.filter {
-        it.text.lowercase().contains(q) || it.speaker.lowercase().contains(q)
+    val filteredTurns = remember(conversationTurns, q) {
+        if (q.isBlank()) conversationTurns else conversationTurns.filter {
+            it.text.lowercase().contains(q) || it.speaker.lowercase().contains(q)
+        }
     }
-    val filteredIntents = if (q.isBlank()) intentSummaries else intentSummaries.filter {
-        it.summary.lowercase().contains(q) ||
-            it.intentLabel.lowercase().contains(q) ||
-            it.userUtterance.lowercase().contains(q) ||
-            it.toolName.lowercase().contains(q)
+    val filteredIntents = remember(intentSummaries, q) {
+        if (q.isBlank()) intentSummaries else intentSummaries.filter {
+            it.summary.lowercase().contains(q) ||
+                it.intentLabel.lowercase().contains(q) ||
+                it.userUtterance.lowercase().contains(q) ||
+                it.toolName.lowercase().contains(q)
+        }
     }
-    val filteredIdeas = if (q.isBlank()) ideas else ideas.filter {
-        it.title.lowercase().contains(q) || it.description.lowercase().contains(q) || it.module.lowercase().contains(q)
+    val filteredIdeas = remember(ideas, q) {
+        if (q.isBlank()) ideas else ideas.filter {
+            it.title.lowercase().contains(q) || it.description.lowercase().contains(q) || it.module.lowercase().contains(q)
+        }
     }
-    val filteredNotes = if (q.isBlank()) notes else notes.filter {
-        it.title.lowercase().contains(q) || it.body.lowercase().contains(q) || it.tagsCsv.lowercase().contains(q)
+    val filteredNotes = remember(notes, q) {
+        if (q.isBlank()) notes else notes.filter {
+            it.title.lowercase().contains(q) || it.body.lowercase().contains(q) || it.tagsCsv.lowercase().contains(q)
+        }
     }
-    val filteredVocab = if (q.isBlank()) vocabulary else vocabulary.filter {
-        it.alias.lowercase().contains(q) || it.canonicalValue.lowercase().contains(q)
+    val filteredVocab = remember(vocabulary, q) {
+        if (q.isBlank()) vocabulary else vocabulary.filter {
+            it.alias.lowercase().contains(q) || it.canonicalValue.lowercase().contains(q)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -156,40 +177,47 @@ fun VaultScreen(
                 shape = RoundedCornerShape(16.dp)
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            LazyRow(
+                state = tabsRowState,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = selectedTab == 0,
-                    onClick = { onSelectTab(0) },
-                    label = { Text("AI Memory (${filteredMemories.size})") },
-                    leadingIcon = { Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("vault_tab_memory")
-                )
-                FilterChip(
-                    selected = selectedTab == 1,
-                    onClick = { onSelectTab(1) },
-                    label = { Text("Ideas (${filteredIdeas.size})") },
-                    leadingIcon = { Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("vault_tab_ideas")
-                )
-                FilterChip(
-                    selected = selectedTab == 2,
-                    onClick = { onSelectTab(2) },
-                    label = { Text("Notes (${filteredNotes.size})") },
-                    leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("vault_tab_notes")
-                )
-                FilterChip(
-                    selected = selectedTab == 3,
-                    onClick = { onSelectTab(3) },
-                    label = { Text("Vocab (${filteredVocab.size})") },
-                    leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.testTag("vault_tab_vocab")
-                )
+                item(key = "vault_tab_memory", contentType = "vault_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 0,
+                        onClick = { onSelectTab(0) },
+                        label = { Text("AI Memory (${filteredMemories.size})") },
+                        leadingIcon = { Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("vault_tab_memory")
+                    )
+                }
+                item(key = "vault_tab_ideas", contentType = "vault_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 1,
+                        onClick = { onSelectTab(1) },
+                        label = { Text("Ideas (${filteredIdeas.size})") },
+                        leadingIcon = { Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("vault_tab_ideas")
+                    )
+                }
+                item(key = "vault_tab_notes", contentType = "vault_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 2,
+                        onClick = { onSelectTab(2) },
+                        label = { Text("Notes (${filteredNotes.size})") },
+                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("vault_tab_notes")
+                    )
+                }
+                item(key = "vault_tab_vocab", contentType = "vault_tab_chip") {
+                    FilterChip(
+                        selected = selectedTab == 3,
+                        onClick = { onSelectTab(3) },
+                        label = { Text("Vocab (${filteredVocab.size})") },
+                        leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("vault_tab_vocab")
+                    )
+                }
             }
 
             when (selectedTab) {
@@ -236,12 +264,13 @@ fun VaultScreen(
                     }
 
                     LazyColumn(
+                        state = ideasListState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (filteredIdeas.isEmpty()) {
-                            item {
+                            item(key = "ideas_empty_state", contentType = "empty_state") {
                                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         text = "No ideas logged yet. Capture feature sparks, product improvements, or study projects here.",
@@ -252,7 +281,11 @@ fun VaultScreen(
                                 }
                             }
                         } else {
-                            items(filteredIdeas, key = { it.id }) { idea ->
+                            items(
+                                items = filteredIdeas,
+                                key = { it.id },
+                                contentType = { "idea_card" }
+                            ) { idea ->
                                 IdeaCard(
                                     idea = idea,
                                     onStatusChange = { onUpdateIdeaStatus(idea.id, it) },
@@ -265,12 +298,13 @@ fun VaultScreen(
 
                 2 -> {
                     LazyColumn(
+                        state = notesListState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (filteredNotes.isEmpty()) {
-                            item {
+                            item(key = "notes_empty_state", contentType = "empty_state") {
                                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         text = "Your local memory vault is empty. Tap + to save a tagged note.",
@@ -281,7 +315,11 @@ fun VaultScreen(
                                 }
                             }
                         } else {
-                            items(filteredNotes, key = { it.id }) { note ->
+                            items(
+                                items = filteredNotes,
+                                key = { it.id },
+                                contentType = { "note_card" }
+                            ) { note ->
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                                     shape = RoundedCornerShape(16.dp)
@@ -326,12 +364,13 @@ fun VaultScreen(
 
                 else -> {
                     LazyColumn(
+                        state = vocabListState,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(bottom = 84.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (filteredVocab.isEmpty()) {
-                            item {
+                            item(key = "vocab_empty_state", contentType = "empty_state") {
                                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         text = "Teach MAX personal shorthand (e.g., \"DBMS\" → \"Database Management Systems\" or \"Amma\" → \"Mom\") to boost command accuracy.",
@@ -342,7 +381,11 @@ fun VaultScreen(
                                 }
                             }
                         } else {
-                            items(filteredVocab, key = { it.id }) { entry ->
+                            items(
+                                items = filteredVocab,
+                                key = { it.id },
+                                contentType = { "vocab_row" }
+                            ) { entry ->
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     shape = RoundedCornerShape(14.dp),
@@ -468,12 +511,44 @@ private fun AdaptiveMemorySubTab(
     onClearIntentHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val listState = rememberLazyListState()
+    var visibleIntentLimit by remember { mutableIntStateOf(15) }
+    var visibleTurnLimit by remember { mutableIntStateOf(25) }
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisible >= totalItems - 3
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore, intentSummaries.size, turns.size) {
+        if (shouldLoadMore) {
+            if (visibleIntentLimit < intentSummaries.size) {
+                visibleIntentLimit = (visibleIntentLimit + 15).coerceAtMost(intentSummaries.size)
+            }
+            if (visibleTurnLimit < turns.size) {
+                visibleTurnLimit = (visibleTurnLimit + 25).coerceAtMost(turns.size)
+            }
+        }
+    }
+
+    val displayedIntents = remember(intentSummaries, visibleIntentLimit) {
+        intentSummaries.take(visibleIntentLimit)
+    }
+    val displayedTurns = remember(turns, visibleTurnLimit) {
+        turns.take(visibleTurnLimit)
+    }
+
     LazyColumn(
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "adaptive_brain_banner") {
+        item(key = "adaptive_brain_banner", contentType = "brain_banner") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 shape = RoundedCornerShape(20.dp)
@@ -543,7 +618,7 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
-        item(key = "learned_insights_header") {
+        item(key = "learned_insights_header", contentType = "section_header") {
             Text(
                 text = "What MAX Has Learned About You",
                 style = MaterialTheme.typography.titleSmall,
@@ -552,7 +627,7 @@ private fun AdaptiveMemorySubTab(
         }
 
         if (memories.isEmpty()) {
-            item(key = "empty_memories") {
+            item(key = "empty_memories", contentType = "empty_state") {
                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "No learned insights yet. Have a Gemini Live chat or send a few commands, then tap \"Reflect & Improve Now\"—or tap + to teach MAX a preference directly.",
@@ -563,7 +638,11 @@ private fun AdaptiveMemorySubTab(
                 }
             }
         } else {
-            items(memories, key = { it.id }) { mem ->
+            items(
+                items = memories,
+                key = { it.id },
+                contentType = { "memory_insight_card" }
+            ) { mem ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     shape = RoundedCornerShape(16.dp),
@@ -629,7 +708,7 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
-        item(key = "intent_history_header") {
+        item(key = "intent_history_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -673,8 +752,8 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
-        if (intentSummaries.isEmpty()) {
-            item(key = "empty_intent_history") {
+        if (displayedIntents.isEmpty()) {
+            item(key = "empty_intent_history", contentType = "empty_state") {
                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Recent command, voice, and search intent summaries will appear here so MAX accurately understands follow-ups like \"make that 8 PM\" or \"save that as a note\".",
@@ -685,7 +764,11 @@ private fun AdaptiveMemorySubTab(
                 }
             }
         } else {
-            items(intentSummaries.take(15), key = { "intent_${it.id}" }) { intent ->
+            items(
+                items = displayedIntents,
+                key = { "intent_${it.id}" },
+                contentType = { "intent_summary_row" }
+            ) { intent ->
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(14.dp),
@@ -747,7 +830,7 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
-        item(key = "conversation_history_header") {
+        item(key = "conversation_history_header", contentType = "section_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -772,8 +855,8 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
-        if (turns.isEmpty()) {
-            item(key = "empty_history") {
+        if (displayedTurns.isEmpty()) {
+            item(key = "empty_history", contentType = "empty_state") {
                 OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Your Live voice, text command, and web search turns appear here so MAX can understand your context over time.",
@@ -784,7 +867,11 @@ private fun AdaptiveMemorySubTab(
                 }
             }
         } else {
-            items(turns.take(25), key = { it.id }) { turn ->
+            items(
+                items = displayedTurns,
+                key = { it.id },
+                contentType = { "conversation_turn_row" }
+            ) { turn ->
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(14.dp),
@@ -831,6 +918,7 @@ private fun AddMemoryDialog(
 ) {
     var category by remember { mutableStateOf("PREFERENCE") }
     var fact by remember { mutableStateOf("") }
+    val categoryRowState = rememberLazyListState()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -845,13 +933,16 @@ private fun AddMemoryDialog(
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = categoryRowState,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    memoryCategories.forEach { cat ->
+                    items(
+                        items = memoryCategories,
+                        key = { "mem_cat_$it" },
+                        contentType = { "memory_category_chip" }
+                    ) { cat ->
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
@@ -876,6 +967,7 @@ private fun IdeaCard(
     onStatusChange: (String) -> Unit,
     onDelete: () -> Unit
 ) {
+    val statusRowState = rememberLazyListState()
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(16.dp)
@@ -905,13 +997,16 @@ private fun IdeaCard(
             if (idea.description.isNotBlank()) {
                 Text(idea.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            LazyRow(
+                state = statusRowState,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ideaStatuses.forEach { st ->
+                items(
+                    items = ideaStatuses,
+                    key = { "idea_status_${idea.id}_$it" },
+                    contentType = { "idea_status_chip" }
+                ) { st ->
                     FilterChip(
                         selected = idea.status == st,
                         onClick = { onStatusChange(st) },

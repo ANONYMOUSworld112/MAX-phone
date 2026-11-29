@@ -339,14 +339,13 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Talk live with MAX.").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("onboarding_profile_card").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("onboarding_ai_consent_switch").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("onboarding_google_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("MAX").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Your personal AI voice assistant.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_google_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertTrue(googleClicked)
 
-        composeTestRule.onNodeWithTag("onboarding_guest_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("onboarding_guest_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertTrue(guestClicked)
     }
