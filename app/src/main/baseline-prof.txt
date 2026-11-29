@@ -1,0 +1,64 @@
+# Android Baseline Profile Rules for MAX-phone (com.aistudio.maxcommand.kxrqvn)
+# Precompiles critical startup, state orchestration, Room/DataStore persistence,
+# and primary Jetpack Compose destination screens ahead-of-time (AOT).
+
+# 1. Application & Activity Cold Startup
+HSPLcom/example/MaxApplication;-><init>()V
+HSPLcom/example/MaxApplication;->onCreate()V
+HSPLcom/example/MainActivity;-><init>()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/core/AppCheckHelperKt;->**(**)**
+
+# 2. Core Capabilities, Models & Execution Engine
+HSPLcom/example/core/PlatformCapabilityRegistry;-><init>(Landroid/content/Context;)V
+HSPLcom/example/core/PlatformCapabilityRegistry;->snapshot(ZZZ)**
+HSPLcom/example/core/ExecutionUiStatus;-><init>(**)**
+HSPLcom/example/core/ExecutionGovernor;-><init>(**)**
+HSPLcom/example/core/SpeechAndTtsController;-><init>(**)**
+
+# 3. ViewModel, Preferences & Local/Remote Data Layer
+HSPLcom/example/ui/MaxViewModel;-><init>(Landroid/app/Application;)V
+HSPLcom/example/ui/MaxViewModel;->**(**)**
+HSPLcom/example/data/local/UserPreferences;-><init>(**)**
+HSPLcom/example/data/local/UserPreferencesRepository;-><init>(Landroid/content/Context;)V
+HSPLcom/example/data/local/UserPreferencesRepository;->**(**)**
+HSPLcom/example/data/local/MaxDatabase;-><init>()V
+HSPLcom/example/data/local/MaxDatabase$Companion;->getInstance(Landroid/content/Context;)Lcom/example/data/local/MaxDatabase;
+HSPLcom/example/data/local/MaxDatabase_Impl;-><init>()V
+HSPLcom/example/data/local/MaxDatabase_Impl;->**(**)**
+HSPLcom/example/data/local/MaxDao_Impl;-><init>(**)**
+HSPLcom/example/data/local/MaxDao_Impl;->**(**)**
+HSPLcom/example/data/repository/MaxRepository;-><init>(**)**
+HSPLcom/example/data/repository/MaxRepository;->**(**)**
+HSPLcom/example/data/history/IntentHistoryManager;-><init>()V
+HSPLcom/example/data/history/IntentHistoryManager;->**(**)**
+HSPLcom/example/data/remote/GoogleAuthHelper;-><init>()V
+HSPLcom/example/data/remote/GoogleAuthHelper;->**(**)**
+HSPLcom/example/data/remote/GeminiCommandInterpreter;-><init>()V
+HSPLcom/example/data/remote/GeminiSearchAndImageService;-><init>()V
+
+# 4. Root Navigation Shell & Theme
+HSPLcom/example/ui/MaxAppKt;->**(**)**
+HSPLcom/example/ui/NavDest;-><init>(**)**
+HSPLcom/example/ui/theme/ThemeKt;->**(**)**
+HSPLcom/example/ui/theme/TypeKt;->**(**)**
+HSPLcom/example/ui/theme/ColorKt;->**(**)**
+
+# 5. Primary Jetpack Compose Screens & Shared Components
+HSPLcom/example/ui/screens/OnboardingScreenKt;->**(**)**
+HSPLcom/example/ui/screens/CommandHomeScreenKt;->**(**)**
+HSPLcom/example/ui/screens/InteractiveVoiceStageSectionKt;->**(**)**
+HSPLcom/example/ui/screens/ActivityMonitorSectionKt;->**(**)**
+HSPLcom/example/ui/screens/CommandStagePanelsKt;->**(**)**
+HSPLcom/example/ui/screens/TodayScreenKt;->**(**)**
+HSPLcom/example/ui/screens/TodayOverviewSectionKt;->**(**)**
+HSPLcom/example/ui/screens/TasksRemindersScreenKt;->**(**)**
+HSPLcom/example/ui/screens/TasksRemindersUiState;-><init>(**)**
+HSPLcom/example/ui/screens/TasksRemindersActions;-><init>(**)**
+HSPLcom/example/ui/screens/VaultScreenKt;->**(**)**
+HSPLcom/example/ui/screens/ToolsScreenKt;->**(**)**
+HSPLcom/example/ui/screens/SettingsPrivacyScreenKt;->**(**)**
+HSPLcom/example/ui/components/TalkButtonAnimationControllerKt;->**(**)**
+HSPLcom/example/ui/components/TaskCategoryComponentsKt;->**(**)**
+HSPLcom/example/ui/components/LiveActivityMonitorCardKt;->**(**)**
+HSPLcom/example/ui/components/PermissionComponentsKt;->**(**)**

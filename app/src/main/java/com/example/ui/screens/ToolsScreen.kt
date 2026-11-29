@@ -180,6 +180,70 @@ fun ToolsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val activeGroupIndex = when (selectedTab) {
+                0, 1 -> 0 // Discover: Web Search, Image Studio
+                2, 3, 4 -> 1 // Everyday: Shopping, Expenses, Focus Timer
+                else -> 2 // Communication: Contacts & Dialer
+            }
+
+            // 3 Logical Tool Groups: Discover | Everyday | Communication
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        Triple(0, "Discover", "tools_group_discover"),
+                        Triple(1, "Everyday", "tools_group_everyday"),
+                        Triple(2, "Communication", "tools_group_communication")
+                    ).forEach { (groupIdx, groupTitle, groupTag) ->
+                        val isGroupSelected = activeGroupIndex == groupIdx
+                        Surface(
+                            onClick = {
+                                when (groupIdx) {
+                                    0 -> if (selectedTab !in 0..1) onSelectTab(0)
+                                    1 -> if (selectedTab !in 2..4) onSelectTab(2)
+                                    2 -> onSelectTab(5)
+                                }
+                            },
+                            color = if (isGroupSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp),
+                            border = if (isGroupSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(groupTag)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = groupTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isGroupSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isGroupSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = when (groupIdx) {
+                                        0 -> "Web · Studio"
+                                        1 -> "Shop · Spend · Focus"
+                                        else -> "Contacts · Dialer"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             LazyRow(
                 state = tabsRowState,
                 modifier = Modifier.fillMaxWidth(),
@@ -207,7 +271,7 @@ fun ToolsScreen(
                     FilterChip(
                         selected = selectedTab == 2,
                         onClick = { onSelectTab(2) },
-                        label = { Text("Shop") },
+                        label = { Text("Shopping") },
                         leadingIcon = { Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("tools_tab_shop")
                     )
@@ -225,7 +289,7 @@ fun ToolsScreen(
                     FilterChip(
                         selected = selectedTab == 4,
                         onClick = { onSelectTab(4) },
-                        label = { Text("Focus") },
+                        label = { Text("Focus Timer") },
                         leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("tools_tab_focus")
                     )
@@ -234,7 +298,7 @@ fun ToolsScreen(
                     FilterChip(
                         selected = selectedTab == 5,
                         onClick = { onSelectTab(5) },
-                        label = { Text("Dialer") },
+                        label = { Text("Contacts & Dialer") },
                         leadingIcon = { Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("tools_tab_dialer")
                     )

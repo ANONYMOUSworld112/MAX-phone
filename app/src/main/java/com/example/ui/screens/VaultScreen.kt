@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Psychology
@@ -50,11 +51,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,10 +74,72 @@ import com.example.data.local.VocabularyEntity
 import com.example.data.repository.formatShortTime
 import com.example.ui.DuplicateIdeaPrompt
 import com.example.ui.LearningUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val ideaStatuses = listOf("NEW", "TRIAGING", "APPROVED", "PLANNED", "DONE", "REJECTED")
 private val memoryCategories = listOf("PREFERENCE", "HABIT", "GOAL", "STYLE", "CONTEXT")
+
+@Immutable
+private data class VaultFilteredSnapshot(
+    val filteredMemories: List<UserMemoryEntity>,
+    val filteredIdeas: List<IdeaEntity>,
+    val filteredNotes: List<NoteEntity>,
+    val filteredVocab: List<VocabularyEntity>,
+    val filteredTurns: List<ConversationTurnEntity>,
+    val filteredIntents: List<IntentSummary>
+)
+
+private fun computeVaultFilteredSnapshot(
+    memories: List<UserMemoryEntity>,
+    ideas: List<IdeaEntity>,
+    notes: List<NoteEntity>,
+    vocabulary: List<VocabularyEntity>,
+    conversationTurns: List<ConversationTurnEntity>,
+    intentSummaries: List<IntentSummary>,
+    memoryQuery: String,
+    ideaQuery: String,
+    noteQuery: String,
+    vocabQuery: String
+): VaultFilteredSnapshot {
+    val filteredMemories = if (memoryQuery.isEmpty()) memories else memories.filter {
+        it.fact.contains(memoryQuery, ignoreCase = true) ||
+            it.category.contains(memoryQuery, ignoreCase = true) ||
+            it.evidenceSummary.contains(memoryQuery, ignoreCase = true)
+    }
+    val filteredIdeas = if (ideaQuery.isEmpty()) ideas else ideas.filter {
+        it.title.contains(ideaQuery, ignoreCase = true) ||
+            it.description.contains(ideaQuery, ignoreCase = true) ||
+            it.module.contains(ideaQuery, ignoreCase = true)
+    }
+    val filteredNotes = if (noteQuery.isEmpty()) notes else notes.filter {
+        it.title.contains(noteQuery, ignoreCase = true) ||
+            it.body.contains(noteQuery, ignoreCase = true) ||
+            it.tagsCsv.contains(noteQuery, ignoreCase = true)
+    }
+    val filteredVocab = if (vocabQuery.isEmpty()) vocabulary else vocabulary.filter {
+        it.alias.contains(vocabQuery, ignoreCase = true) ||
+            it.canonicalValue.contains(vocabQuery, ignoreCase = true)
+    }
+    val filteredTurns = if (memoryQuery.isEmpty()) conversationTurns else conversationTurns.filter {
+        it.text.contains(memoryQuery, ignoreCase = true) || it.speaker.contains(memoryQuery, ignoreCase = true)
+    }
+    val filteredIntents = if (memoryQuery.isEmpty()) intentSummaries else intentSummaries.filter {
+        it.summary.contains(memoryQuery, ignoreCase = true) ||
+            it.intentLabel.contains(memoryQuery, ignoreCase = true) ||
+            it.userUtterance.contains(memoryQuery, ignoreCase = true) ||
+            it.toolName.contains(memoryQuery, ignoreCase = true)
+    }
+    return VaultFilteredSnapshot(
+        filteredMemories = filteredMemories,
+        filteredIdeas = filteredIdeas,
+        filteredNotes = filteredNotes,
+        filteredVocab = filteredVocab,
+        filteredTurns = filteredTurns,
+        filteredIntents = filteredIntents
+    )
+}
 
 @Composable
 fun VaultScreen(
@@ -105,38 +170,78 @@ fun VaultScreen(
     onAddNote: (title: String, body: String, tagsCsv: String) -> Unit,
     onDeleteNote: (String) -> Unit,
     onAddVocabulary: (alias: String, canonical: String, category: String) -> Unit,
-    onDeleteVocabulary: (String) -> Unit
+    onDeleteVocabulary: (String) -> Unit,
+    onEditMemory: (id: String, category: String, fact: String) -> Unit = { _, _, _ -> }
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingMemory by remember { mutableStateOf<UserMemoryEntity?>(null) }
+    var searchAllSections by remember { mutableStateOf(false) }
+    var debouncedQuery by remember { mutableStateOf(searchQuery.trim()) }
 
-    val q = remember(searchQuery) { searchQuery.trim() }
-    val filteredMemories = remember(memories, q) {
-        if (q.isEmpty()) memories else memories.filter {
-            it.fact.contains(q, ignoreCase = true) ||
-                it.category.contains(q, ignoreCase = true) ||
-                it.evidenceSummary.contains(q, ignoreCase = true)
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(200L)
+            debouncedQuery = searchQuery.trim()
         }
     }
-    val filteredIdeas = remember(ideas, q) {
-        if (q.isEmpty()) ideas else ideas.filter {
-            it.title.contains(q, ignoreCase = true) ||
-                it.description.contains(q, ignoreCase = true) ||
-                it.module.contains(q, ignoreCase = true)
+
+    val q = debouncedQuery
+    val memoryQuery = if (searchAllSections || selectedTab == 0) q else ""
+    val ideaQuery = if (searchAllSections || selectedTab == 1) q else ""
+    val noteQuery = if (searchAllSections || selectedTab == 2) q else ""
+    val vocabQuery = if (searchAllSections || selectedTab == 3) q else ""
+
+    val initialVaultSnapshot = remember {
+        computeVaultFilteredSnapshot(
+            memories = memories,
+            ideas = ideas,
+            notes = notes,
+            vocabulary = vocabulary,
+            conversationTurns = conversationTurns,
+            intentSummaries = intentSummaries,
+            memoryQuery = memoryQuery,
+            ideaQuery = ideaQuery,
+            noteQuery = noteQuery,
+            vocabQuery = vocabQuery
+        )
+    }
+    val vaultSnapshot by produceState(
+        initialValue = initialVaultSnapshot,
+        memories,
+        ideas,
+        notes,
+        vocabulary,
+        conversationTurns,
+        intentSummaries,
+        memoryQuery,
+        ideaQuery,
+        noteQuery,
+        vocabQuery
+    ) {
+        value = withContext(Dispatchers.Default) {
+            computeVaultFilteredSnapshot(
+                memories = memories,
+                ideas = ideas,
+                notes = notes,
+                vocabulary = vocabulary,
+                conversationTurns = conversationTurns,
+                intentSummaries = intentSummaries,
+                memoryQuery = memoryQuery,
+                ideaQuery = ideaQuery,
+                noteQuery = noteQuery,
+                vocabQuery = vocabQuery
+            )
         }
     }
-    val filteredNotes = remember(notes, q) {
-        if (q.isEmpty()) notes else notes.filter {
-            it.title.contains(q, ignoreCase = true) ||
-                it.body.contains(q, ignoreCase = true) ||
-                it.tagsCsv.contains(q, ignoreCase = true)
-        }
-    }
-    val filteredVocab = remember(vocabulary, q) {
-        if (q.isEmpty()) vocabulary else vocabulary.filter {
-            it.alias.contains(q, ignoreCase = true) ||
-                it.canonicalValue.contains(q, ignoreCase = true)
-        }
-    }
+
+    val filteredMemories = vaultSnapshot.filteredMemories
+    val filteredIdeas = vaultSnapshot.filteredIdeas
+    val filteredNotes = vaultSnapshot.filteredNotes
+    val filteredVocab = vaultSnapshot.filteredVocab
+    val filteredTurns = vaultSnapshot.filteredTurns
+    val filteredIntents = vaultSnapshot.filteredIntents
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -145,11 +250,13 @@ fun VaultScreen(
                 .widthIn(max = 720.dp)
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             VaultSearchBar(
                 searchQuery = searchQuery,
-                onSearchQueryChange = onSearchQueryChange
+                searchAllSections = searchAllSections,
+                onSearchQueryChange = onSearchQueryChange,
+                onToggleSearchScope = { searchAllSections = it }
             )
 
             VaultTabsRow(
@@ -163,19 +270,6 @@ fun VaultScreen(
 
             when (selectedTab) {
                 0 -> {
-                    val filteredTurns = remember(conversationTurns, q) {
-                        if (q.isEmpty()) conversationTurns else conversationTurns.filter {
-                            it.text.contains(q, ignoreCase = true) || it.speaker.contains(q, ignoreCase = true)
-                        }
-                    }
-                    val filteredIntents = remember(intentSummaries, q) {
-                        if (q.isEmpty()) intentSummaries else intentSummaries.filter {
-                            it.summary.contains(q, ignoreCase = true) ||
-                                it.intentLabel.contains(q, ignoreCase = true) ||
-                                it.userUtterance.contains(q, ignoreCase = true) ||
-                                it.toolName.contains(q, ignoreCase = true)
-                        }
-                    }
                     AdaptiveMemorySubTab(
                         memories = filteredMemories,
                         turns = filteredTurns,
@@ -183,6 +277,7 @@ fun VaultScreen(
                         isCloudSynced = isCloudSynced,
                         learningState = learningState,
                         onReflectNow = onReflectNow,
+                        onEditMemory = { editingMemory = it },
                         onTogglePin = onToggleMemoryPinned,
                         onDeleteMemory = onDeleteMemory,
                         onClearHistory = onClearHistory,
@@ -246,31 +341,69 @@ fun VaultScreen(
             onDismissDuplicatePrompt = onDismissDuplicatePrompt
         )
     }
+
+    val memToEdit = editingMemory
+    if (memToEdit != null) {
+        EditMemoryDialog(
+            memory = memToEdit,
+            onDismiss = { editingMemory = null },
+            onSave = { newCategory, newFact ->
+                onEditMemory(memToEdit.id, newCategory, newFact)
+                editingMemory = null
+            }
+        )
+    }
 }
 
 @Composable
 private fun VaultSearchBar(
     searchQuery: String,
-    onSearchQueryChange: (String) -> Unit
+    searchAllSections: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleSearchScope: (Boolean) -> Unit
 ) {
-    OutlinedTextField(
-        value = searchQuery,
-        onValueChange = onSearchQueryChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("vault_search_input"),
-        placeholder = { Text("Search AI memories, history, ideas, notes, or vocab...") },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        trailingIcon = {
-            if (searchQuery.isNotBlank()) {
-                IconButton(onClick = { onSearchQueryChange("") }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("vault_search_input"),
+            placeholder = { Text("Find anything in MAX...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotBlank()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                    }
                 }
-            }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp)
-    )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Scope:",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FilterChip(
+                selected = !searchAllSections,
+                onClick = { onToggleSearchScope(false) },
+                label = { Text("Current Section") },
+                modifier = Modifier.testTag("vault_scope_section")
+            )
+            FilterChip(
+                selected = searchAllSections,
+                onClick = { onToggleSearchScope(true) },
+                label = { Text("Everything") },
+                modifier = Modifier.testTag("vault_scope_global")
+            )
+        }
+    }
 }
 
 @Composable
@@ -637,6 +770,7 @@ private fun AdaptiveMemorySubTab(
     isCloudSynced: Boolean,
     learningState: LearningUiState,
     onReflectNow: () -> Unit,
+    onEditMemory: (UserMemoryEntity) -> Unit,
     onTogglePin: (String) -> Unit,
     onDeleteMemory: (String) -> Unit,
     onClearHistory: () -> Unit,
@@ -717,6 +851,7 @@ private fun AdaptiveMemorySubTab(
             ) { mem ->
                 MemoryInsightCard(
                     mem = mem,
+                    onEditMemory = { onEditMemory(mem) },
                     onTogglePin = { onTogglePin(mem.id) },
                     onDeleteMemory = { onDeleteMemory(mem.id) }
                 )
@@ -862,6 +997,7 @@ private fun AdaptiveBrainBannerCard(
 @Composable
 private fun MemoryInsightCard(
     mem: UserMemoryEntity,
+    onEditMemory: () -> Unit,
     onTogglePin: () -> Unit,
     onDeleteMemory: () -> Unit
 ) {
@@ -906,6 +1042,16 @@ private fun MemoryInsightCard(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
+                    onClick = onEditMemory,
+                    modifier = Modifier.testTag("edit_memory_${mem.id}")
+                ) {
+                    Icon(
+                        Icons.Rounded.Edit,
+                        contentDescription = "Edit memory insight",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
                     onClick = onTogglePin,
                     modifier = Modifier.testTag("pin_memory_${mem.id}")
                 ) {
@@ -937,6 +1083,60 @@ private fun MemoryInsightCard(
             }
         }
     }
+}
+
+@Composable
+private fun EditMemoryDialog(
+    memory: UserMemoryEntity,
+    onDismiss: () -> Unit,
+    onSave: (category: String, fact: String) -> Unit
+) {
+    var category by remember(memory.id) { mutableStateOf(memory.category) }
+    var fact by remember(memory.id) { mutableStateOf(memory.fact) }
+    val catRowState = rememberLazyListState()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit AI Memory Insight") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Category", style = MaterialTheme.typography.labelMedium)
+                LazyRow(state = catRowState, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(
+                        items = memoryCategories,
+                        key = { it }
+                    ) { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = fact,
+                    onValueChange = { fact = it },
+                    label = { Text("Memory Fact / Preference") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_memory_fact_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(category, fact.trim()) },
+                enabled = fact.isNotBlank(),
+                modifier = Modifier.testTag("edit_memory_save_button")
+            ) {
+                Text("Save Changes")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

@@ -44,7 +44,9 @@ import com.example.ui.WebSearchUiState
 import com.example.ui.screens.CommandHomeScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsPrivacyScreen
+import com.example.ui.screens.TasksRemindersActions
 import com.example.ui.screens.TasksRemindersScreen
+import com.example.ui.screens.TasksRemindersUiState
 import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.ToolsScreen
 import com.example.ui.theme.MaxTheme
@@ -443,35 +445,22 @@ class ExampleRobolectricTest {
         composeTestRule.setContent {
             MaxTheme(preference = ThemePreference.DARK) {
                 TasksRemindersScreen(
-                    tasks = emptyList(),
-                    taskSteps = emptyList(),
-                    categories = DefaultTaskCategories.presets,
-                    tags = emptyList(),
-                    selectedCategory = selectedCat,
-                    selectedTag = null,
-                    taskFilter = "OPEN",
-                    reminders = emptyList(),
-                    breakdownDialog = BreakdownDialogState.Hidden,
-                    notificationsEnabled = true,
-                    exactAlarmsEnabled = true,
-                    onSelectCategory = { selectedCat = it },
-                    onAddTask = { _, _, _, _, _, _, _, _ -> },
-                    onToggleTaskDone = {},
-                    onToggleTopThree = {},
-                    onDeleteTask = {},
-                    onToggleTaskStep = { _, _ -> },
-                    onRequestBreakdown = {},
-                    onUpdateBreakdownStep = { _, _ -> },
-                    onRemoveBreakdownStep = {},
-                    onSaveBreakdown = {},
-                    onDismissBreakdown = {},
-                    onAddReminder = { _, _, _, _, _ -> },
-                    onMarkReminderDone = {},
-                    onSnoozeReminder = {},
-                    onSkipReminder = {},
-                    onDeleteReminder = {},
-                    onRequestNotificationPermission = {},
-                    onOpenAlarmSettings = {}
+                    state = TasksRemindersUiState(
+                        tasks = emptyList(),
+                        taskSteps = emptyList(),
+                        categories = DefaultTaskCategories.presets,
+                        tags = emptyList(),
+                        selectedCategory = selectedCat,
+                        selectedTag = null,
+                        taskFilter = "OPEN",
+                        reminders = emptyList(),
+                        breakdownDialog = BreakdownDialogState.Hidden,
+                        notificationsEnabled = true,
+                        exactAlarmsEnabled = true
+                    ),
+                    actions = TasksRemindersActions(
+                        onSelectCategory = { selectedCat = it }
+                    )
                 )
             }
         }

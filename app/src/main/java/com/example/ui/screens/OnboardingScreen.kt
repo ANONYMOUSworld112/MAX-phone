@@ -96,7 +96,7 @@ fun OnboardingScreen(
                         )
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_logo),
+                        painter = painterResource(id = R.drawable.ic_brand_logo),
                         contentDescription = "MAX brand emblem",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

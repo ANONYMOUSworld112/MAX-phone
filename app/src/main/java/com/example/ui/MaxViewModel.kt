@@ -247,86 +247,150 @@ data class ActivityMonitorState(
 )
 
 class MaxViewModel(application: Application) : AndroidViewModel(application) {
-    private val db = MaxDatabase.getInstance(application)
-    private val governor = ExecutionGovernor(db.governanceDao())
-    private val cloudSync = FirestoreSyncRepository(application)
+    private val db: MaxDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MaxDatabase.getInstance(application)
+    }
+    private val governor: ExecutionGovernor by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        ExecutionGovernor(db.governanceDao())
+    }
+    private val cloudSync: FirestoreSyncRepository by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        FirestoreSyncRepository(application)
+    }
     val capabilities = PlatformCapabilityRegistry(application)
-    val repository = MaxRepository(application, db, governor, cloudSync, capabilities)
+    val repository: MaxRepository by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        MaxRepository(application, db, governor, cloudSync, capabilities)
+    }
     val prefsRepo = UserPreferencesRepository(application)
-    val intentHistoryManager = IntentHistoryManager(application)
-    private val interpreter = GeminiCommandInterpreter()
-    private val searchAndImageService = GeminiSearchAndImageService()
+    val intentHistoryManager: IntentHistoryManager by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        IntentHistoryManager(application)
+    }
+    private val interpreter: GeminiCommandInterpreter by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        GeminiCommandInterpreter()
+    }
+    private val searchAndImageService: GeminiSearchAndImageService by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        GeminiSearchAndImageService()
+    }
     val speechController = SpeechAndTtsController(application)
-    val contactsAdapter = ContactsDialerAdapter(application)
+    val contactsAdapter: ContactsDialerAdapter by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        ContactsDialerAdapter(application)
+    }
 
-    val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
+    private val initialPreferencesSnapshot = prefsRepo.getInitialPreferencesSnapshot()
 
-    val tasks: StateFlow<List<TaskEntity>> = repository.tasksFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val _preferences = MutableStateFlow(initialPreferencesSnapshot)
+    val preferences: StateFlow<UserPreferences> = _preferences.asStateFlow()
 
-    val taskCategories: StateFlow<List<TaskCategoryEntity>> = repository.taskCategoriesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val tasks: StateFlow<List<TaskEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.tasksFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val taskTags: StateFlow<List<TaskTagEntity>> = repository.taskTagsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val taskCategories: StateFlow<List<TaskCategoryEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.taskCategoriesFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val taskSteps: StateFlow<List<TaskStepEntity>> = repository.allTaskStepsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val taskTags: StateFlow<List<TaskTagEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.taskTagsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val reminders: StateFlow<List<ReminderEntity>> = repository.remindersFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val taskSteps: StateFlow<List<TaskStepEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.allTaskStepsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val notes: StateFlow<List<NoteEntity>> = repository.notesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val reminders: StateFlow<List<ReminderEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.remindersFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val ideas: StateFlow<List<IdeaEntity>> = repository.ideasFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val notes: StateFlow<List<NoteEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.notesFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val vocabulary: StateFlow<List<VocabularyEntity>> = repository.vocabularyFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val ideas: StateFlow<List<IdeaEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.ideasFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val shoppingItems: StateFlow<List<ShoppingItemEntity>> = repository.shoppingFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val vocabulary: StateFlow<List<VocabularyEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.vocabularyFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val expenses: StateFlow<List<ExpenseEntity>> = repository.expensesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val shoppingItems: StateFlow<List<ShoppingItemEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.shoppingFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val focusSessions: StateFlow<List<FocusSessionEntity>> = repository.focusSessionsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val expenses: StateFlow<List<ExpenseEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.expensesFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val receipts: StateFlow<List<ActionReceiptEntity>> = repository.receiptsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val focusSessions: StateFlow<List<FocusSessionEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.focusSessionsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val pendingSyncCount: StateFlow<Int> = repository.pendingSyncCountFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val receipts: StateFlow<List<ActionReceiptEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.receiptsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val memories: StateFlow<List<UserMemoryEntity>> = repository.memoriesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val pendingSyncCount: StateFlow<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.pendingSyncCountFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    }
 
-    val conversationTurns: StateFlow<List<ConversationTurnEntity>> = repository.conversationTurnsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val memories: StateFlow<List<UserMemoryEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.memoriesFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    val executionStatus: StateFlow<ExecutionUiStatus> = governor.status
+    val conversationTurns: StateFlow<List<ConversationTurnEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.conversationTurnsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+
+    private val _executionStatus = MutableStateFlow<ExecutionUiStatus>(ExecutionUiStatus.Idle)
+    val executionStatus: StateFlow<ExecutionUiStatus> = _executionStatus.asStateFlow()
+
     val speechState: StateFlow<SpeechState> = speechController.speechState
 
-    private val liveController = GeminiLiveController(
-        scope = viewModelScope,
-        speechController = speechController,
-        getAiBackendConfig = { currentAiBackendConfig() },
-        getActiveAppStateSnapshot = { buildLiveAppStateSnapshot() },
-        getHandsFreeBargeInEnabled = { preferences.value.liveHandsFreeBargeIn },
-        onToolCall = { toolName, args -> executeLiveToolCall(toolName, args) },
-        onTurnPersisted = { sessionId, speaker, text ->
-            recordConversationTurn(sessionId, speaker.name, text, "live")
-        },
-        onSessionEnded = { _, turnCount ->
-            if (turnCount >= 2) {
-                reflectAndLearnFromConversations(silent = true)
+    private val _liveState = MutableStateFlow(GeminiLiveUiState())
+    val liveState: StateFlow<GeminiLiveUiState> = _liveState.asStateFlow()
+
+    private val _homeRecentReceipts = MutableStateFlow<List<ActionReceiptEntity>>(emptyList())
+    val homeRecentReceipts: StateFlow<List<ActionReceiptEntity>> = _homeRecentReceipts.asStateFlow()
+
+    private val _homeLearnedMemoryCount = MutableStateFlow(0)
+    val homeLearnedMemoryCount: StateFlow<Int> = _homeLearnedMemoryCount.asStateFlow()
+
+    private val liveController: GeminiLiveController by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        GeminiLiveController(
+            scope = viewModelScope,
+            speechController = speechController,
+            getAiBackendConfig = { currentAiBackendConfig() },
+            getActiveAppStateSnapshot = { buildLiveAppStateSnapshot() },
+            getHandsFreeBargeInEnabled = { preferences.value.liveHandsFreeBargeIn },
+            onToolCall = { toolName, args -> executeLiveToolCall(toolName, args) },
+            onTurnPersisted = { sessionId, speaker, text ->
+                recordConversationTurn(sessionId, speaker.name, text, "live")
+            },
+            onSessionEnded = { _, turnCount ->
+                if (turnCount >= 2) {
+                    reflectAndLearnFromConversations(silent = true)
+                }
+            }
+        ).also { controller ->
+            viewModelScope.launch(Dispatchers.IO) {
+                controller.uiState.collect { _liveState.value = it }
             }
         }
-    )
-    val liveState: StateFlow<GeminiLiveUiState> = liveController.uiState
+    }
 
     private val _commandStage = MutableStateFlow<CommandStage>(CommandStage.Idle)
     val commandStage: StateFlow<CommandStage> = _commandStage.asStateFlow()
@@ -354,15 +418,25 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _vaultSearchPrefill = MutableStateFlow("")
     val vaultSearchPrefill: StateFlow<String> = _vaultSearchPrefill.asStateFlow()
 
-    private val _userSession = MutableStateFlow(UserSessionContext.fromFirebaseUser(GoogleAuthHelper.currentUser))
+    private val _userSession = MutableStateFlow(UserSessionContext())
     val userSession: StateFlow<UserSessionContext> = _userSession.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val recentIntentSummaries: StateFlow<List<IntentSummary>> = _userSession
-        .flatMapLatest { session -> intentHistoryManager.observeHistory(session.uid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val recentIntentSummaries: StateFlow<List<IntentSummary>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        _userSession
+            .flatMapLatest { session -> intentHistoryManager.observeHistory(session.uid) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
 
-    private val _authState = MutableStateFlow(currentAuthSnapshot())
+    private val _authState = MutableStateFlow(
+        AuthUiState(
+            uid = initialPreferencesSnapshot.persistedUserUid,
+            isSignedIn = !initialPreferencesSnapshot.persistedUserUid.isNullOrBlank(),
+            displayName = initialPreferencesSnapshot.persistedUserName,
+            email = initialPreferencesSnapshot.persistedUserEmail,
+            sessionPersisted = !initialPreferencesSnapshot.persistedUserUid.isNullOrBlank()
+        )
+    )
     val authState: StateFlow<AuthUiState> = _authState.asStateFlow()
 
     private val _capabilitySnapshot = MutableStateFlow<List<CapabilityStatus>>(capabilities.defaultSnapshot())
@@ -398,6 +472,9 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _todayCategoryFilter = MutableStateFlow<String?>(null)
     val todayCategoryFilter: StateFlow<String?> = _todayCategoryFilter.asStateFlow()
 
+    private val _selectedTodaySubTab = MutableStateFlow(0) // 0=Overview, 1=Calendar
+    val selectedTodaySubTab: StateFlow<Int> = _selectedTodaySubTab.asStateFlow()
+
     private val _tasksCategoryFilter = MutableStateFlow<String?>(null)
     val tasksCategoryFilter: StateFlow<String?> = _tasksCategoryFilter.asStateFlow()
 
@@ -419,7 +496,24 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val textSessionId: String = java.util.UUID.randomUUID().toString()
 
     init {
+        // Immediately bridge DataStore preferences on Dispatchers.IO so MaxViewModel construction
+        // never triggers synchronous DataStore initialization or disk I/O on the main thread.
         viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.preferencesFlow.collect { _preferences.value = it }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            // Allow the initial Home screen frame to compose, measure, layout, and draw completely
+            // before touching Room SQLite, ExecutionGovernor, or AlarmManager.
+            delay(850L)
+            launch {
+                governor.status.collect { _executionStatus.value = it }
+            }
+            launch {
+                repository.receiptsFlow.collect { _homeRecentReceipts.value = it.take(6) }
+            }
+            launch {
+                repository.memoriesFlow.collect { _homeLearnedMemoryCount.value = it.size }
+            }
             repository.ensureDefaultCategories()
             repository.reconcileAllReminders()
             val prefs = prefsRepo.preferencesFlow.first()
@@ -438,6 +532,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observeFirebaseAuthSession() {
         viewModelScope.launch(Dispatchers.IO) {
+            delay(600L)
             GoogleAuthHelper.observeAuthState().collect { firebaseUser ->
                 val previousUid = _userSession.value.uid
                 if (firebaseUser != null) {
@@ -2482,6 +2577,53 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         _navigationRequests.tryEmit(ROUTE_TOOLS)
     }
 
+    fun openTodayOverviewTab() {
+        _selectedTodaySubTab.value = 0
+        _navigationRequests.tryEmit(ROUTE_TODAY)
+    }
+
+    fun openCalendarTab() {
+        _selectedTodaySubTab.value = 1
+        _navigationRequests.tryEmit(ROUTE_TODAY)
+    }
+
+    fun createCalendarEvent(
+        title: String,
+        startAtUtc: Long,
+        durationMinutes: Int,
+        reminderMinutesBefore: Int
+    ) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            val openCount = repository.countOpenTasks()
+            if (openCount < MAX_ACTIVE_TASKS) {
+                repository.createTask(
+                    title = title,
+                    description = "Scheduled event ($durationMinutes min)",
+                    priority = "HIGH",
+                    category = _todayCategoryFilter.value ?: "Personal",
+                    dueAtUtc = startAtUtc,
+                    topThree = false,
+                    followUpTarget = null,
+                    source = "calendar",
+                    tags = listOf("calendar")
+                )
+            }
+            val activeRemCount = repository.countActiveReminders()
+            if (activeRemCount < MAX_ACTIVE_REMINDERS) {
+                val remTriggerUtc = (startAtUtc - reminderMinutesBefore * 60_000L).coerceAtLeast(System.currentTimeMillis() + 5_000L)
+                repository.createReminder(
+                    title = title,
+                    triggerAtUtc = remTriggerUtc,
+                    recurrenceFreq = "NONE",
+                    recurrenceInterval = 1,
+                    priority = "HIGH"
+                )
+            }
+            _bannerEvents.tryEmit(UiBannerEvent("Scheduled \"$title\" on your MAX Calendar."))
+        }
+    }
+
     private fun recordConversationTurn(sessionId: String, speaker: String, text: String, source: String) {
         if (text.isBlank()) return
         viewModelScope.launch {
@@ -2574,6 +2716,12 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleMemoryPinned(id: String) = viewModelScope.launch {
         repository.toggleMemoryPinned(id)
+    }
+
+    fun editMemory(id: String, category: String, fact: String) = viewModelScope.launch {
+        repository.updateMemoryFact(id, category, fact)?.let { updated ->
+            _bannerEvents.tryEmit(UiBannerEvent("Updated memory: ${updated.fact.take(60)}"))
+        }
     }
 
     fun deleteMemory(id: String) = viewModelScope.launch {
@@ -2799,9 +2947,9 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startActivityMonitorLoop() {
         activityMonitorJob?.cancel()
-        activityMonitorJob = viewModelScope.launch(Dispatchers.Default) {
-            // Brief initial yield so the first Compose UI frame renders immediately without contention
-            delay(250L)
+        activityMonitorJob = viewModelScope.launch(Dispatchers.IO) {
+            // Yield until after the initial Home screen is drawn and interactive
+            delay(1_200L)
             while (true) {
                 evaluateMonitoredActivities()
                 val now = System.currentTimeMillis()
@@ -2859,9 +3007,10 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 2. Open Tasks (NEVER auto-completed — persist and nag until user explicitly confirms completion)
-        val openTasks = tasks.value.filter { it.status != "DONE" && it.status != "ARCHIVED" }
-        val stepsByTask = taskSteps.value.groupBy { it.taskId }
+        // 2. Open Tasks (read directly from repository Flow on Dispatchers.IO without spawning Main-thread StateFlows)
+        val currentTasks = repository.tasksFlow.first()
+        val openTasks = currentTasks.filter { it.status != "DONE" && it.status != "ARCHIVED" }
+        val stepsByTask = if (openTasks.isNotEmpty()) repository.allTaskStepsFlow.first().groupBy { it.taskId } else emptyMap()
         for (task in openTasks) {
             val due = task.dueAtUtc
             if (due != null) {
@@ -2927,8 +3076,8 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 3. Active Reminders (NEVER auto-completed — keep reminding persistently until user confirms DONE)
-        val activeReminders = reminders.value.filter {
+        // 3. Active Reminders (read directly from repository Flow on Dispatchers.IO)
+        val activeReminders = repository.remindersFlow.first().filter {
             it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED"
         }
         for (rem in activeReminders) {
@@ -2968,7 +3117,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // 4. Pending Shopping list
-        val unboughtShopping = shoppingItems.value.filter { !it.bought }
+        val unboughtShopping = repository.shoppingFlow.first().filter { !it.bought }
         if (unboughtShopping.isNotEmpty()) {
             monitored += MonitoredActivityItem(
                 id = "shopping_active",

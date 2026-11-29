@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "MAX"
 
 include(":app")
+include(":benchmark")

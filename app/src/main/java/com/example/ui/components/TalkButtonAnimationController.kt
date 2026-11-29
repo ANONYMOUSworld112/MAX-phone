@@ -1,6 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColor
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,7 +11,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -67,11 +66,6 @@ fun resolveTalkButtonState(
 
 /**
  * Zero-jank animated frame produced by [rememberTalkButtonAnimationController].
- *
- * Continuous motion states ([wavePhaseState], [radarProgressState], [orbitAngleState],
- * [pulseFactorState]) are held as [State] objects so Canvas/graphicsLayer draw blocks read them
- * strictly in the draw phase without triggering 60fps composition-phase recompositions.
- * In IDLE state, no infinite animations run at all for silky-smooth scrolling.
  */
 @Stable
 class TalkButtonVisualFrame(
@@ -109,13 +103,26 @@ class TalkButtonVisualFrame(
         get() = orbitAngleState.value
 }
 
+private val IdleCore = Color(0xFF2A2A32)
+private val IdleAccent = Color(0xFFD4D4DC)
+private val IdleDeep = Color(0xFF08080A)
+private val IdleHighlight = Color(0xFF6E6E7C)
+
+private val ListeningCore = Color(0xFFE8E8F0)
+private val ListeningAccent = Color(0xFFFFFFFF)
+private val ListeningDeep = Color(0xFF3E3E48)
+private val ListeningHighlight = Color(0xFFFFFFFF)
+
+private val ProcessingCore = Color(0xFFB8922A)
+private val ProcessingAccent = Color(0xFFE8CE7A)
+private val ProcessingDeep = Color(0xFF2E2206)
+private val ProcessingHighlight = Color(0xFFFFF2C6)
+
 /**
- * State-driven animation controller for the Talk button.
+ * Fast, lightweight state-driven animation controller for the Talk button.
  *
- * Uses Compose's [updateTransition] for smooth spring scaling & color transitions across
- * [TalkButtonState.IDLE], [TalkButtonState.LISTENING], and [TalkButtonState.PROCESSING].
- * Only activates continuous phase animation when [animateContinuous] is true AND the button
- * is actively Listening or Processing (not Idle/Paused), keeping scrolling buttery smooth.
+ * Avoids heavy multi-node `updateTransition` overhead on initial startup frame while preserving
+ * smooth state transitions and draw-phase-only continuous animations during Listening/Processing.
  */
 @Composable
 fun rememberTalkButtonAnimationController(
@@ -125,160 +132,85 @@ fun rememberTalkButtonAnimationController(
     pausedBaseColor: Color = Color(0xFF78909C),
     animateContinuous: Boolean = true
 ): TalkButtonVisualFrame {
-    val transition = updateTransition(
-        targetState = state,
-        label = "TalkButtonStateTransition"
-    )
-
-    // Distinct palettes per state:
-    // Idle       -> Brushed Obsidian & Platinum Silver
-    // Listening  -> Luminous Porcelain White & Sterling Silver
-    // Processing -> Luxury Champagne Gold & Burnished Bronze
-    val idleCore = Color(0xFF2A2A32)
-    val idleAccent = Color(0xFFD4D4DC)
-    val idleDeep = Color(0xFF08080A)
-    val idleHighlight = Color(0xFF6E6E7C)
-
-    val listeningCore = Color(0xFFE8E8F0)
-    val listeningAccent = Color(0xFFFFFFFF)
-    val listeningDeep = Color(0xFF3E3E48)
-    val listeningHighlight = Color(0xFFFFFFFF)
-
-    val processingCore = Color(0xFFB8922A)
-    val processingAccent = Color(0xFFE8CE7A)
-    val processingDeep = Color(0xFF2E2206)
-    val processingHighlight = Color(0xFFFFF2C6)
-
-    val colorSpec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
-    val scaleSpring = spring<Float>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMediumLow
-    )
-    val floatTween = tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
-
-    val coreColor by transition.animateColor(
-        transitionSpec = { colorSpec },
-        label = "talkCoreColor"
-    ) { target ->
-        if (isPaused) pausedBaseColor
-        else when (target) {
-            TalkButtonState.IDLE -> idleCore
-            TalkButtonState.LISTENING -> listeningCore
-            TalkButtonState.PROCESSING -> processingCore
-        }
+    val targetCore = if (isPaused) pausedBaseColor else when (state) {
+        TalkButtonState.IDLE -> IdleCore
+        TalkButtonState.LISTENING -> ListeningCore
+        TalkButtonState.PROCESSING -> ProcessingCore
+    }
+    val targetAccent = if (isPaused) pausedBaseColor.copy(alpha = 0.7f) else when (state) {
+        TalkButtonState.IDLE -> IdleAccent
+        TalkButtonState.LISTENING -> ListeningAccent
+        TalkButtonState.PROCESSING -> ProcessingAccent
+    }
+    val deepColor = if (isPaused) Color(0xFF1F1F24) else when (state) {
+        TalkButtonState.IDLE -> IdleDeep
+        TalkButtonState.LISTENING -> ListeningDeep
+        TalkButtonState.PROCESSING -> ProcessingDeep
+    }
+    val highlightColor = if (isPaused) Color(0xFF8E8E98) else when (state) {
+        TalkButtonState.IDLE -> IdleHighlight
+        TalkButtonState.LISTENING -> ListeningHighlight
+        TalkButtonState.PROCESSING -> ProcessingHighlight
+    }
+    val targetStateScale = when (state) {
+        TalkButtonState.IDLE -> 1.00f
+        TalkButtonState.LISTENING -> 1.09f
+        TalkButtonState.PROCESSING -> 0.97f
     }
 
-    val accentColor by transition.animateColor(
-        transitionSpec = { colorSpec },
-        label = "talkAccentColor"
-    ) { target ->
-        if (isPaused) pausedBaseColor.copy(alpha = 0.7f)
-        else when (target) {
-            TalkButtonState.IDLE -> idleAccent
-            TalkButtonState.LISTENING -> listeningAccent
-            TalkButtonState.PROCESSING -> processingAccent
-        }
+    val coreColor: Color
+    val accentColor: Color
+    val stateScale: Float
+    val listeningSonarAlpha: Float
+    val processingOrbitAlpha: Float
+
+    if (animateContinuous) {
+        val colorSpec = tween<Color>(durationMillis = 320, easing = FastOutSlowInEasing)
+        val floatSpec = tween<Float>(durationMillis = 280, easing = FastOutSlowInEasing)
+        coreColor = animateColorAsState(targetCore, colorSpec, label = "talkCoreColor").value
+        accentColor = animateColorAsState(targetAccent, colorSpec, label = "talkAccentColor").value
+        stateScale = animateFloatAsState(
+            targetValue = targetStateScale,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "talkStateScale"
+        ).value
+        listeningSonarAlpha = animateFloatAsState(
+            targetValue = if (state == TalkButtonState.LISTENING) 1f else 0f,
+            animationSpec = floatSpec,
+            label = "talkSonarAlpha"
+        ).value
+        processingOrbitAlpha = animateFloatAsState(
+            targetValue = if (state == TalkButtonState.PROCESSING) 1f else 0f,
+            animationSpec = floatSpec,
+            label = "talkOrbitAlpha"
+        ).value
+    } else {
+        coreColor = targetCore
+        accentColor = targetAccent
+        stateScale = targetStateScale
+        listeningSonarAlpha = if (state == TalkButtonState.LISTENING) 1f else 0f
+        processingOrbitAlpha = if (state == TalkButtonState.PROCESSING) 1f else 0f
     }
 
-    val deepColor by transition.animateColor(
-        transitionSpec = { colorSpec },
-        label = "talkDeepColor"
-    ) { target ->
-        if (isPaused) Color(0xFF1F1F24)
-        else when (target) {
-            TalkButtonState.IDLE -> idleDeep
-            TalkButtonState.LISTENING -> listeningDeep
-            TalkButtonState.PROCESSING -> processingDeep
-        }
+    val pressScale = if (isPressed) 0.92f else 1.0f
+
+    val glowAlpha = if (isPaused) 0.14f else when (state) {
+        TalkButtonState.IDLE -> 0.22f
+        TalkButtonState.LISTENING -> 0.45f
+        TalkButtonState.PROCESSING -> 0.40f
     }
-
-    val highlightColor by transition.animateColor(
-        transitionSpec = { colorSpec },
-        label = "talkHighlightColor"
-    ) { target ->
-        if (isPaused) Color(0xFF8E8E98)
-        else when (target) {
-            TalkButtonState.IDLE -> idleHighlight
-            TalkButtonState.LISTENING -> listeningHighlight
-            TalkButtonState.PROCESSING -> processingHighlight
-        }
+    val ringStrokeDp = when (state) {
+        TalkButtonState.IDLE -> 1.6f
+        TalkButtonState.LISTENING -> 2.8f
+        TalkButtonState.PROCESSING -> 3.2f
     }
-
-    val stateScale by transition.animateFloat(
-        transitionSpec = { scaleSpring },
-        label = "talkStateScale"
-    ) { target ->
-        when (target) {
-            TalkButtonState.IDLE -> 1.00f
-            TalkButtonState.LISTENING -> 1.09f
-            TalkButtonState.PROCESSING -> 0.97f
-        }
-    }
-
-    val glowAlpha by transition.animateFloat(
-        transitionSpec = { floatTween },
-        label = "talkGlowAlpha"
-    ) { target ->
-        if (isPaused) 0.14f
-        else when (target) {
-            TalkButtonState.IDLE -> 0.22f
-            TalkButtonState.LISTENING -> 0.45f
-            TalkButtonState.PROCESSING -> 0.40f
-        }
-    }
-
-    val ringStrokeDp by transition.animateFloat(
-        transitionSpec = { floatTween },
-        label = "talkRingStroke"
-    ) { target ->
-        when (target) {
-            TalkButtonState.IDLE -> 1.6f
-            TalkButtonState.LISTENING -> 2.8f
-            TalkButtonState.PROCESSING -> 3.2f
-        }
-    }
-
-    val listeningSonarAlpha by transition.animateFloat(
-        transitionSpec = { floatTween },
-        label = "talkListeningSonarAlpha"
-    ) { target ->
-        when (target) {
-            TalkButtonState.IDLE -> 0.0f
-            TalkButtonState.LISTENING -> 1.0f
-            TalkButtonState.PROCESSING -> 0.0f
-        }
-    }
-
-    val processingOrbitAlpha by transition.animateFloat(
-        transitionSpec = { floatTween },
-        label = "talkProcessingOrbitAlpha"
-    ) { target ->
-        when (target) {
-            TalkButtonState.IDLE -> 0.0f
-            TalkButtonState.LISTENING -> 0.0f
-            TalkButtonState.PROCESSING -> 1.0f
-        }
-    }
-
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "talkPressScale"
-    )
-
-    val pulseAmplitude by transition.animateFloat(
-        transitionSpec = { floatTween },
-        label = "talkPulseAmplitude"
-    ) { target ->
-        if (isPaused) 0f
-        else when (target) {
-            TalkButtonState.IDLE -> 0f
-            TalkButtonState.LISTENING -> 0.055f
-            TalkButtonState.PROCESSING -> 0.035f
-        }
+    val pulseAmplitude = if (isPaused) 0f else when (state) {
+        TalkButtonState.IDLE -> 0f
+        TalkButtonState.LISTENING -> 0.055f
+        TalkButtonState.PROCESSING -> 0.035f
     }
 
     val staticZero = remember { mutableFloatStateOf(0f) }

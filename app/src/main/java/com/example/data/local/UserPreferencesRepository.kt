@@ -11,7 +11,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.ThemePreference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 import java.util.Locale
@@ -117,6 +119,9 @@ class UserPreferencesRepository(private val context: Context) {
     private val localKeyStore by lazy {
         context.applicationContext.getSharedPreferences("max_secure_ai_keys", Context.MODE_PRIVATE)
     }
+    private val fastBootStore by lazy {
+        context.applicationContext.getSharedPreferences(FAST_BOOT_PREFS, Context.MODE_PRIVATE)
+    }
 
     private object Keys {
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
@@ -150,44 +155,76 @@ class UserPreferencesRepository(private val context: Context) {
         val PROFILE_SETUP_COMPLETED = booleanPreferencesKey("profile_setup_completed")
     }
 
-    val preferencesFlow: Flow<UserPreferences> = context.maxPrefsDataStore.data.map { prefs ->
-        val themeName = prefs[Keys.THEME] ?: ThemePreference.DARK.name
-        val theme = ThemePreference.entries.firstOrNull { it.name == themeName } ?: ThemePreference.DARK
-        val hasLocalKey = getCustomApiKey().isNotBlank()
-        UserPreferences(
-            onboardingComplete = prefs[Keys.ONBOARDING_COMPLETE] ?: false,
-            aiConsentGranted = prefs[Keys.AI_CONSENT] ?: true,
-            privateMode = prefs[Keys.PRIVATE_MODE] ?: false,
-            ttsSpokenFeedback = prefs[Keys.TTS_FEEDBACK] ?: false,
-            quietHoursEnabled = prefs[Keys.QUIET_HOURS] ?: true,
-            quietStartHour = prefs[Keys.QUIET_START] ?: 22,
-            quietEndHour = prefs[Keys.QUIET_END] ?: 7,
-            themePreference = theme,
-            cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: false,
-            persistedUserUid = prefs[Keys.USER_UID],
-            persistedUserName = prefs[Keys.USER_NAME],
-            persistedUserEmail = prefs[Keys.USER_EMAIL],
-            persistedUserPhotoUrl = prefs[Keys.USER_PHOTO],
-            lastSignedInAtUtc = prefs[Keys.LAST_SIGNED_IN_UTC] ?: 0L,
-            dailyDigestEnabled = prefs[Keys.DAILY_DIGEST_ENABLED] ?: true,
-            dailyDigestHour = (prefs[Keys.DAILY_DIGEST_HOUR] ?: 20).coerceIn(0, 23),
-            dailyDigestMinute = (prefs[Keys.DAILY_DIGEST_MINUTE] ?: 0).coerceIn(0, 59),
-            lastDailyDigestSentAtUtc = prefs[Keys.LAST_DAILY_DIGEST_SENT_UTC] ?: 0L,
-            useCustomApiKey = (prefs[Keys.USE_CUSTOM_API_KEY] ?: false) && hasLocalKey,
-            customApiKeyConfigured = (prefs[Keys.CUSTOM_API_KEY_CONFIGURED] ?: false) && hasLocalKey,
-            customApiKeyMasked = if (hasLocalKey) (prefs[Keys.CUSTOM_API_KEY_MASKED] ?: maskApiKey(getCustomApiKey())) else "",
-            customGeminiModel = prefs[Keys.CUSTOM_GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
-            liveHandsFreeBargeIn = prefs[Keys.LIVE_HANDS_FREE_BARGE_IN] ?: false,
-            profileName = prefs[Keys.PROFILE_NAME].orEmpty(),
-            profileRole = prefs[Keys.PROFILE_ROLE].orEmpty(),
-            profileAssistantStyle = prefs[Keys.PROFILE_ASSISTANT_STYLE]?.takeIf { it.isNotBlank() } ?: "Friendly & Encouraging",
-            profileResponseStyle = prefs[Keys.PROFILE_RESPONSE_STYLE]?.takeIf { it.isNotBlank() } ?: "Balanced",
-            profilePrimaryGoal = prefs[Keys.PROFILE_PRIMARY_GOAL].orEmpty(),
-            profileSetupCompleted = prefs[Keys.PROFILE_SETUP_COMPLETED] ?: false
-        )
+    /**
+     * Returns an instant in-memory initial [UserPreferences] snapshot so Frame 1 renders the
+     * correct destination (`OnboardingScreen` vs `CommandHomeScreen`) without waiting for DataStore
+     * disk I/O and without causing a full-screen teardown on Frame 2.
+     */
+    fun getInitialPreferencesSnapshot(): UserPreferences {
+        cachedInitialPreferences?.let { return it }
+        return UserPreferences()
+    }
+
+    private fun mirrorToFastBoot(prefs: UserPreferences) {
+        cachedInitialPreferences = prefs
+        runCatching {
+            fastBootStore.edit()
+                .putBoolean("onboarding_complete", prefs.onboardingComplete)
+                .putBoolean("ai_consent_granted", prefs.aiConsentGranted)
+                .putBoolean("private_mode", prefs.privateMode)
+                .putString("theme_preference", prefs.themePreference.name)
+                .putString("persisted_user_uid", prefs.persistedUserUid)
+                .putString("persisted_user_name", prefs.persistedUserName)
+                .putString("persisted_user_email", prefs.persistedUserEmail)
+                .putBoolean("profile_setup_completed", prefs.profileSetupCompleted)
+                .apply()
+        }
+    }
+
+    val preferencesFlow: Flow<UserPreferences> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        context.maxPrefsDataStore.data.map { prefs ->
+            val themeName = prefs[Keys.THEME] ?: ThemePreference.DARK.name
+            val theme = ThemePreference.entries.firstOrNull { it.name == themeName } ?: ThemePreference.DARK
+            val hasLocalKey = getCustomApiKey().isNotBlank()
+            UserPreferences(
+                onboardingComplete = prefs[Keys.ONBOARDING_COMPLETE] ?: false,
+                aiConsentGranted = prefs[Keys.AI_CONSENT] ?: true,
+                privateMode = prefs[Keys.PRIVATE_MODE] ?: false,
+                ttsSpokenFeedback = prefs[Keys.TTS_FEEDBACK] ?: false,
+                quietHoursEnabled = prefs[Keys.QUIET_HOURS] ?: true,
+                quietStartHour = prefs[Keys.QUIET_START] ?: 22,
+                quietEndHour = prefs[Keys.QUIET_END] ?: 7,
+                themePreference = theme,
+                cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: false,
+                persistedUserUid = prefs[Keys.USER_UID],
+                persistedUserName = prefs[Keys.USER_NAME],
+                persistedUserEmail = prefs[Keys.USER_EMAIL],
+                persistedUserPhotoUrl = prefs[Keys.USER_PHOTO],
+                lastSignedInAtUtc = prefs[Keys.LAST_SIGNED_IN_UTC] ?: 0L,
+                dailyDigestEnabled = prefs[Keys.DAILY_DIGEST_ENABLED] ?: true,
+                dailyDigestHour = (prefs[Keys.DAILY_DIGEST_HOUR] ?: 20).coerceIn(0, 23),
+                dailyDigestMinute = (prefs[Keys.DAILY_DIGEST_MINUTE] ?: 0).coerceIn(0, 59),
+                lastDailyDigestSentAtUtc = prefs[Keys.LAST_DAILY_DIGEST_SENT_UTC] ?: 0L,
+                useCustomApiKey = (prefs[Keys.USE_CUSTOM_API_KEY] ?: false) && hasLocalKey,
+                customApiKeyConfigured = (prefs[Keys.CUSTOM_API_KEY_CONFIGURED] ?: false) && hasLocalKey,
+                customApiKeyMasked = if (hasLocalKey) (prefs[Keys.CUSTOM_API_KEY_MASKED] ?: maskApiKey(getCustomApiKey())) else "",
+                customGeminiModel = prefs[Keys.CUSTOM_GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: "gemini-3.8-flash",
+                liveHandsFreeBargeIn = prefs[Keys.LIVE_HANDS_FREE_BARGE_IN] ?: false,
+                profileName = prefs[Keys.PROFILE_NAME].orEmpty(),
+                profileRole = prefs[Keys.PROFILE_ROLE].orEmpty(),
+                profileAssistantStyle = prefs[Keys.PROFILE_ASSISTANT_STYLE]?.takeIf { it.isNotBlank() } ?: "Friendly & Encouraging",
+                profileResponseStyle = prefs[Keys.PROFILE_RESPONSE_STYLE]?.takeIf { it.isNotBlank() } ?: "Balanced",
+                profilePrimaryGoal = prefs[Keys.PROFILE_PRIMARY_GOAL].orEmpty(),
+                profileSetupCompleted = prefs[Keys.PROFILE_SETUP_COMPLETED] ?: false
+            ).also { snapshot ->
+                mirrorToFastBoot(snapshot)
+            }
+        }.flowOn(Dispatchers.IO)
     }
 
     suspend fun completeOnboarding(aiConsent: Boolean) {
+        val current = cachedInitialPreferences ?: UserPreferences()
+        mirrorToFastBoot(current.copy(onboardingComplete = true, aiConsentGranted = aiConsent))
         context.maxPrefsDataStore.edit {
             it[Keys.ONBOARDING_COMPLETE] = true
             it[Keys.AI_CONSENT] = aiConsent
@@ -337,7 +374,34 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    private companion object {
-        const val LOCAL_KEY_PREF = "gemini_personal_api_key"
+    companion object {
+        private const val LOCAL_KEY_PREF = "gemini_personal_api_key"
+        private const val FAST_BOOT_PREFS = "max_fast_boot_prefs"
+
+        @Volatile
+        private var cachedInitialPreferences: UserPreferences? = null
+
+        /**
+         * Preloads fast-boot preferences on a background [Dispatchers.IO] thread during
+         * [com.example.MaxApplication.onCreate] so [getInitialPreferencesSnapshot] is instant on the main thread.
+         */
+        fun preloadInitialSnapshot(context: Context): UserPreferences {
+            cachedInitialPreferences?.let { return it }
+            val store = context.applicationContext.getSharedPreferences(FAST_BOOT_PREFS, Context.MODE_PRIVATE)
+            val themeName = store.getString("theme_preference", ThemePreference.DARK.name) ?: ThemePreference.DARK.name
+            val theme = ThemePreference.entries.firstOrNull { it.name == themeName } ?: ThemePreference.DARK
+            val snapshot = UserPreferences(
+                onboardingComplete = store.getBoolean("onboarding_complete", false),
+                aiConsentGranted = store.getBoolean("ai_consent_granted", true),
+                privateMode = store.getBoolean("private_mode", false),
+                themePreference = theme,
+                persistedUserUid = store.getString("persisted_user_uid", null),
+                persistedUserName = store.getString("persisted_user_name", null),
+                persistedUserEmail = store.getString("persisted_user_email", null),
+                profileSetupCompleted = store.getBoolean("profile_setup_completed", false)
+            )
+            cachedInitialPreferences = snapshot
+            return snapshot
+        }
     }
 }

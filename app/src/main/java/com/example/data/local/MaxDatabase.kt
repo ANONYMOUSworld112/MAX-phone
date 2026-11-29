@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 
 @Database(
     entities = [
@@ -149,15 +151,20 @@ abstract class MaxDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): MaxDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    MaxDatabase::class.java,
-                    "max_command_center.db"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: run {
+                    val ioExecutor = Dispatchers.IO.asExecutor()
+                    Room.databaseBuilder(
+                        context.applicationContext,
+                        MaxDatabase::class.java,
+                        "max_command_center.db"
+                    )
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                        .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                        .setQueryExecutor(ioExecutor)
+                        .setTransactionExecutor(ioExecutor)
+                        .build()
+                        .also { INSTANCE = it }
+                }
             }
         }
     }

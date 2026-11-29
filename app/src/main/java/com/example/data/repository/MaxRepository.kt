@@ -37,6 +37,7 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -59,21 +60,51 @@ class MaxRepository(
     private val cloudSync: FirestoreSyncRepository,
     val capabilities: PlatformCapabilityRegistry
 ) {
-    val tasksFlow: Flow<List<TaskEntity>> = db.taskDao().observeActiveTasks()
-    val taskCategoriesFlow: Flow<List<TaskCategoryEntity>> = db.taskCategoryDao().observeCategories()
-    val taskTagsFlow: Flow<List<TaskTagEntity>> = db.taskTagDao().observeAllTags()
-    val allTaskStepsFlow: Flow<List<TaskStepEntity>> = db.taskDao().observeAllSteps()
-    val remindersFlow: Flow<List<ReminderEntity>> = db.reminderDao().observeActiveReminders()
-    val notesFlow: Flow<List<NoteEntity>> = db.noteDao().observeNotes()
-    val ideasFlow: Flow<List<IdeaEntity>> = db.ideaDao().observeIdeas()
-    val vocabularyFlow: Flow<List<VocabularyEntity>> = db.vocabularyDao().observeVocabulary()
-    val shoppingFlow: Flow<List<ShoppingItemEntity>> = db.shoppingDao().observeItems()
-    val expensesFlow: Flow<List<ExpenseEntity>> = db.expenseDao().observeExpenses()
-    val focusSessionsFlow: Flow<List<FocusSessionEntity>> = db.focusDao().observeSessions()
-    val receiptsFlow: Flow<List<ActionReceiptEntity>> = db.actionReceiptDao().observeReceipts()
-    val pendingSyncCountFlow: Flow<Int> = db.governanceDao().observePendingOutboxCount()
-    val conversationTurnsFlow: Flow<List<ConversationTurnEntity>> = db.conversationDao().observeRecentTurns()
-    val memoriesFlow: Flow<List<UserMemoryEntity>> = db.userMemoryDao().observeMemories()
+    val tasksFlow: Flow<List<TaskEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.taskDao().observeActiveTasks().flowOn(Dispatchers.IO)
+    }
+    val taskCategoriesFlow: Flow<List<TaskCategoryEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.taskCategoryDao().observeCategories().flowOn(Dispatchers.IO)
+    }
+    val taskTagsFlow: Flow<List<TaskTagEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.taskTagDao().observeAllTags().flowOn(Dispatchers.IO)
+    }
+    val allTaskStepsFlow: Flow<List<TaskStepEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.taskDao().observeAllSteps().flowOn(Dispatchers.IO)
+    }
+    val remindersFlow: Flow<List<ReminderEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.reminderDao().observeActiveReminders().flowOn(Dispatchers.IO)
+    }
+    val notesFlow: Flow<List<NoteEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.noteDao().observeNotes().flowOn(Dispatchers.IO)
+    }
+    val ideasFlow: Flow<List<IdeaEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.ideaDao().observeIdeas().flowOn(Dispatchers.IO)
+    }
+    val vocabularyFlow: Flow<List<VocabularyEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.vocabularyDao().observeVocabulary().flowOn(Dispatchers.IO)
+    }
+    val shoppingFlow: Flow<List<ShoppingItemEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.shoppingDao().observeItems().flowOn(Dispatchers.IO)
+    }
+    val expensesFlow: Flow<List<ExpenseEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.expenseDao().observeExpenses().flowOn(Dispatchers.IO)
+    }
+    val focusSessionsFlow: Flow<List<FocusSessionEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.focusDao().observeSessions().flowOn(Dispatchers.IO)
+    }
+    val receiptsFlow: Flow<List<ActionReceiptEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.actionReceiptDao().observeReceipts().flowOn(Dispatchers.IO)
+    }
+    val pendingSyncCountFlow: Flow<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.governanceDao().observePendingOutboxCount().flowOn(Dispatchers.IO)
+    }
+    val conversationTurnsFlow: Flow<List<ConversationTurnEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.conversationDao().observeRecentTurns().flowOn(Dispatchers.IO)
+    }
+    val memoriesFlow: Flow<List<UserMemoryEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.userMemoryDao().observeMemories().flowOn(Dispatchers.IO)
+    }
 
     private fun currentOwnerId(): String =
         runCatching { Firebase.auth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() } ?: "guest"
@@ -176,6 +207,18 @@ class MaxRepository(
         val updated = existing.copy(pinned = !existing.pinned, updatedAtUtc = System.currentTimeMillis())
         db.userMemoryDao().upsert(updated)
         enqueueOutbox("MEMORY", updated.id, "UPSERT")
+    }
+
+    suspend fun updateMemoryFact(memoryId: String, category: String, fact: String): UserMemoryEntity? = withContext(Dispatchers.IO) {
+        val existing = db.userMemoryDao().getById(memoryId) ?: return@withContext null
+        val updated = existing.copy(
+            category = category.trim().ifBlank { existing.category },
+            fact = fact.trim().ifBlank { existing.fact },
+            updatedAtUtc = System.currentTimeMillis()
+        )
+        db.userMemoryDao().upsert(updated)
+        enqueueOutbox("MEMORY", updated.id, "UPSERT")
+        updated
     }
 
     suspend fun softDeleteMemory(memoryId: String): ActionReceiptEntity? = withContext(Dispatchers.IO) {

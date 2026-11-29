@@ -23,8 +23,10 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
@@ -123,16 +125,30 @@ data class CloudIntentSummaryDto(
  * - Formats compact intent context blocks for Gemini Command Interpreter, Gemini Live,
  *   Grounded Search, and Self-Learning Reflection.
  */
-class IntentHistoryManager(
+class IntentHistoryManager private constructor(
     private val context: Context,
-    private val db: FirebaseFirestore = run {
-        runCatching { com.google.firebase.FirebaseApp.initializeApp(context.applicationContext) }
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    }
+    private val dbProvider: () -> FirebaseFirestore
 ) {
     private val appContext = context.applicationContext
+
+    private val db: FirebaseFirestore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        dbProvider()
+    }
+
+    constructor(context: Context, db: FirebaseFirestore) : this(context, { db })
+
+    constructor(context: Context) : this(
+        context = context,
+        dbProvider = {
+            val appCtx = context.applicationContext
+            if (com.google.firebase.FirebaseApp.getApps(appCtx).isEmpty()) {
+                runCatching { com.google.firebase.FirebaseApp.initializeApp(appCtx) }
+            }
+            FirebaseFirestore.getInstance(
+                appCtx.getString(R.string.firestore_database_id)
+            )
+        }
+    )
 
     private fun scopeKeyFor(uid: String?): Preferences.Key<String> {
         val safeScope = uid?.takeIf { it.isNotBlank() }?.let { "user_$it" } ?: "guest"
@@ -157,7 +173,7 @@ class IntentHistoryManager(
                 .filter { !it.deleted }
                 .sortedByDescending { it.timestampUtc }
                 .take(MAX_STORED_INTENTS)
-        }
+        }.flowOn(Dispatchers.IO)
     }
 
     suspend fun getRecentSummariesSnapshot(uid: String? = activeUid(), limit: Int = 10): List<IntentSummary> {

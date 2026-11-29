@@ -54,79 +54,83 @@ data class LearningReflectionResult(
  */
 class GeminiCommandInterpreter {
 
-    private val commandResponseSchema: Schema = Schema.obj(
-        properties = mapOf(
-            "assistantReply" to Schema.string(description = "Concise, helpful, calm response describing what MAX understood."),
-            "needsClarification" to Schema.boolean(description = "True when required time/target is genuinely ambiguous."),
-            "clarificationQuestion" to Schema.string(description = "Single focused question if clarification is needed.", nullable = true),
-            "actions" to Schema.array(
-                description = "List of 0 to 5 typed tool proposals extracted from the user utterance.",
-                items = Schema.obj(
-                    properties = mapOf(
-                        "toolName" to Schema.enumeration(
-                            values = ToolRegistry.specs.keys.toList(),
-                            description = "Must be one of the registered MAX tools."
+    private val commandResponseSchema: Schema by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Schema.obj(
+            properties = mapOf(
+                "assistantReply" to Schema.string(description = "Concise, helpful, calm response describing what MAX understood."),
+                "needsClarification" to Schema.boolean(description = "True when required time/target is genuinely ambiguous."),
+                "clarificationQuestion" to Schema.string(description = "Single focused question if clarification is needed.", nullable = true),
+                "actions" to Schema.array(
+                    description = "List of 0 to 5 typed tool proposals extracted from the user utterance.",
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "toolName" to Schema.enumeration(
+                                values = ToolRegistry.specs.keys.toList(),
+                                description = "Must be one of the registered MAX tools."
+                            ),
+                            "title" to Schema.string(description = "Short clear title or item name."),
+                            "detail" to Schema.string(description = "Optional extra note, description, or search query.", nullable = true),
+                            "category" to Schema.string(description = "Category like Study, Work, Food, Dairy, Feature, Personal.", nullable = true),
+                            "priority" to Schema.enumeration(
+                                values = listOf("LOW", "NORMAL", "HIGH", "URGENT"),
+                                description = "Priority level."
+                            ),
+                            "triggerAtIsoLocal" to Schema.string(
+                                description = "Resolved local ISO-8601 date-time yyyy-MM-dd'T'HH:mm:ss in the user's timezone if a date/time is mentioned.",
+                                nullable = true
+                            ),
+                            "triggerHumanLabel" to Schema.string(
+                                description = "Human readable date/time label e.g. Tomorrow, 7:00 PM.",
+                                nullable = true
+                            ),
+                            "recurrenceFreq" to Schema.enumeration(
+                                values = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM_MINUTES"),
+                                description = "Recurrence frequency for reminders."
+                            ),
+                            "recurrenceInterval" to Schema.integer(
+                                description = "Recurrence interval (e.g. 1 for daily, 45 for every 45 minutes).",
+                                nullable = true
+                            ),
+                            "quantity" to Schema.string(description = "Quantity for shopping items e.g. 1L, 2 packs.", nullable = true),
+                            "amountInr" to Schema.double(description = "Numeric expense amount in INR rupees e.g. 180.0.", nullable = true),
+                            "merchant" to Schema.string(description = "Merchant or place for expense.", nullable = true),
+                            "durationMinutes" to Schema.integer(description = "Duration in minutes for focus sessions.", nullable = true),
+                            "contactQuery" to Schema.string(description = "Contact name to search when dialing.", nullable = true),
+                            "followUpTarget" to Schema.string(description = "Person/target if this task is a promise or follow-up.", nullable = true),
+                            "isCorrectionToPrevious" to Schema.boolean(
+                                description = "True if the user is correcting or updating a previous pending/recent action e.g. 'make that 7 PM' or 'actually 160'.",
+                                nullable = true
+                            ),
+                            "referencedEntityId" to Schema.string(
+                                description = "If modifying or following up on a specific item from Recent Intent History, copy its exact entityId here.",
+                                nullable = true
+                            ),
+                            "confidence" to Schema.double(description = "Confidence score from 0.0 to 1.0.")
                         ),
-                        "title" to Schema.string(description = "Short clear title or item name."),
-                        "detail" to Schema.string(description = "Optional extra note, description, or search query.", nullable = true),
-                        "category" to Schema.string(description = "Category like Study, Work, Food, Dairy, Feature, Personal.", nullable = true),
-                        "priority" to Schema.enumeration(
-                            values = listOf("LOW", "NORMAL", "HIGH", "URGENT"),
-                            description = "Priority level."
-                        ),
-                        "triggerAtIsoLocal" to Schema.string(
-                            description = "Resolved local ISO-8601 date-time yyyy-MM-dd'T'HH:mm:ss in the user's timezone if a date/time is mentioned.",
-                            nullable = true
-                        ),
-                        "triggerHumanLabel" to Schema.string(
-                            description = "Human readable date/time label e.g. Tomorrow, 7:00 PM.",
-                            nullable = true
-                        ),
-                        "recurrenceFreq" to Schema.enumeration(
-                            values = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM_MINUTES"),
-                            description = "Recurrence frequency for reminders."
-                        ),
-                        "recurrenceInterval" to Schema.integer(
-                            description = "Recurrence interval (e.g. 1 for daily, 45 for every 45 minutes).",
-                            nullable = true
-                        ),
-                        "quantity" to Schema.string(description = "Quantity for shopping items e.g. 1L, 2 packs.", nullable = true),
-                        "amountInr" to Schema.double(description = "Numeric expense amount in INR rupees e.g. 180.0.", nullable = true),
-                        "merchant" to Schema.string(description = "Merchant or place for expense.", nullable = true),
-                        "durationMinutes" to Schema.integer(description = "Duration in minutes for focus sessions.", nullable = true),
-                        "contactQuery" to Schema.string(description = "Contact name to search when dialing.", nullable = true),
-                        "followUpTarget" to Schema.string(description = "Person/target if this task is a promise or follow-up.", nullable = true),
-                        "isCorrectionToPrevious" to Schema.boolean(
-                            description = "True if the user is correcting or updating a previous pending/recent action e.g. 'make that 7 PM' or 'actually 160'.",
-                            nullable = true
-                        ),
-                        "referencedEntityId" to Schema.string(
-                            description = "If modifying or following up on a specific item from Recent Intent History, copy its exact entityId here.",
-                            nullable = true
-                        ),
-                        "confidence" to Schema.double(description = "Confidence score from 0.0 to 1.0.")
-                    ),
-                    optionalProperties = listOf(
-                        "detail", "category", "triggerAtIsoLocal", "triggerHumanLabel",
-                        "recurrenceInterval", "quantity", "amountInr", "merchant",
-                        "durationMinutes", "contactQuery", "followUpTarget",
-                        "isCorrectionToPrevious", "referencedEntityId"
+                        optionalProperties = listOf(
+                            "detail", "category", "triggerAtIsoLocal", "triggerHumanLabel",
+                            "recurrenceInterval", "quantity", "amountInr", "merchant",
+                            "durationMinutes", "contactQuery", "followUpTarget",
+                            "isCorrectionToPrevious", "referencedEntityId"
+                        )
                     )
                 )
-            )
-        ),
-        optionalProperties = listOf("clarificationQuestion")
-    )
+            ),
+            optionalProperties = listOf("clarificationQuestion")
+        )
+    }
 
-    private val breakdownSchema: Schema = Schema.obj(
-        properties = mapOf(
-            "rationale" to Schema.string(description = "One-sentence encouragement or sequencing note."),
-            "steps" to Schema.array(
-                items = Schema.string(description = "Concrete, actionable 1-line subtask step."),
-                description = "4 to 6 editable ordered subtasks."
+    private val breakdownSchema: Schema by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Schema.obj(
+            properties = mapOf(
+                "rationale" to Schema.string(description = "One-sentence encouragement or sequencing note."),
+                "steps" to Schema.array(
+                    items = Schema.string(description = "Concrete, actionable 1-line subtask step."),
+                    description = "4 to 6 editable ordered subtasks."
+                )
             )
         )
-    )
+    }
 
     private val commandModel by lazy {
         Firebase.ai.generativeModel(
@@ -139,32 +143,34 @@ class GeminiCommandInterpreter {
         )
     }
 
-    private val learningSchema: Schema = Schema.obj(
-        properties = mapOf(
-            "improvementSummary" to Schema.string(
-                description = "One friendly sentence explaining what MAX learned from recent conversations to serve the user better."
-            ),
-            "insights" to Schema.array(
-                description = "Up to 4 durable, high-signal facts, preferences, habits, goals, or communication style insights learned about the user. Omit transient chatter or one-off tasks.",
-                items = Schema.obj(
-                    properties = mapOf(
-                        "category" to Schema.enumeration(
-                            values = listOf("PREFERENCE", "HABIT", "GOAL", "STYLE", "CONTEXT"),
-                            description = "Memory category."
+    private val learningSchema: Schema by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        Schema.obj(
+            properties = mapOf(
+                "improvementSummary" to Schema.string(
+                    description = "One friendly sentence explaining what MAX learned from recent conversations to serve the user better."
+                ),
+                "insights" to Schema.array(
+                    description = "Up to 4 durable, high-signal facts, preferences, habits, goals, or communication style insights learned about the user. Omit transient chatter or one-off tasks.",
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "category" to Schema.enumeration(
+                                values = listOf("PREFERENCE", "HABIT", "GOAL", "STYLE", "CONTEXT"),
+                                description = "Memory category."
+                            ),
+                            "fact" to Schema.string(description = "Concise, actionable personal insight (e.g., 'Prefers short Hinglish replies' or 'Reviews DBMS notes in the evening')."),
+                            "evidenceSummary" to Schema.string(description = "Brief note on what conversation pattern showed this."),
+                            "confidence" to Schema.double(description = "Confidence score from 0.5 to 1.0."),
+                            "reinforcesMemoryId" to Schema.string(
+                                description = "Existing memory ID if this reinforces or refines an existing learned memory; otherwise null.",
+                                nullable = true
+                            )
                         ),
-                        "fact" to Schema.string(description = "Concise, actionable personal insight (e.g., 'Prefers short Hinglish replies' or 'Reviews DBMS notes in the evening')."),
-                        "evidenceSummary" to Schema.string(description = "Brief note on what conversation pattern showed this."),
-                        "confidence" to Schema.double(description = "Confidence score from 0.5 to 1.0."),
-                        "reinforcesMemoryId" to Schema.string(
-                            description = "Existing memory ID if this reinforces or refines an existing learned memory; otherwise null.",
-                            nullable = true
-                        )
-                    ),
-                    optionalProperties = listOf("reinforcesMemoryId")
+                        optionalProperties = listOf("reinforcesMemoryId")
+                    )
                 )
             )
         )
-    )
+    }
 
     private val breakdownModel by lazy {
         Firebase.ai.generativeModel(

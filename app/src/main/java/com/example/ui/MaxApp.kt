@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawn
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,7 +69,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,16 +95,21 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.core.ExecutionUiStatus
 import com.example.core.PlatformCapability
+import com.example.data.local.MaxDatabase
 import com.example.data.remote.GoogleAuthHelper
+import com.example.platform.ReminderScheduler
 import com.example.ui.screens.CommandHomeScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsPrivacyScreen
+import com.example.ui.screens.TasksRemindersActions
 import com.example.ui.screens.TasksRemindersScreen
+import com.example.ui.screens.TasksRemindersUiState
 import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.ToolsScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.theme.MaxTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -122,7 +127,7 @@ private data class NavDest(
 )
 
 private val primaryDestinations = listOf(
-    NavDest(ROUTE_COMMAND, "Live", Icons.Rounded.GraphicEq),
+    NavDest(ROUTE_COMMAND, "Home", Icons.Rounded.GraphicEq),
     NavDest(ROUTE_TODAY, "Today", Icons.Rounded.Today),
     NavDest(ROUTE_TASKS, "Tasks", Icons.Rounded.CheckCircle),
     NavDest(ROUTE_VAULT, "Vault", Icons.Rounded.FolderSpecial),
@@ -134,16 +139,12 @@ private val primaryDestinations = listOf(
 fun MaxApp(viewModel: MaxViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManagerHolder = remember(context) {
+        lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CredentialManager.create(context) }
+    }
 
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
-    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
-    val executionStatus by viewModel.executionStatus.collectAsStateWithLifecycle()
-    val focusAlert by viewModel.focusCompletionAlert.collectAsStateWithLifecycle()
-    val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
-    val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
-    val apiKeyTestState by viewModel.apiKeyTestState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsOverlay by remember { mutableStateOf(false) }
@@ -152,17 +153,30 @@ fun MaxApp(viewModel: MaxViewModel) {
     var pendingMicAction by remember { mutableStateOf("LIVE") }
     val activeAiEngineLabel = if (preferences.useCustomApiKey && preferences.customApiKeyConfigured) "API KEY" else "FIREBASE AI"
 
-    // Silent auto sign-in & persisted Firebase Auth session restore on startup
+    // Defer non-essential Firebase, database warm-up queries, CredentialManager, and system-level
+    // initialization into Dispatchers.IO after the initial Compose frames settle.
     LaunchedEffect(Unit) {
-        GoogleAuthHelper.attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = {
-                viewModel.onAuthStateChanged(triggerSync = true)
-            },
-            onUnauthenticated = { viewModel.refreshCapabilities() }
-        )
+        delay(1_200L)
+        withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            runCatching { MaxDatabase.getInstance(appContext).openHelper.readableDatabase }
+            runCatching { ReminderScheduler.ensureNotificationChannels(appContext) }
+            runCatching { GoogleAuthHelper.ensureAuthInitialized(appContext) }
+            val credentialManager = runCatching { credentialManagerHolder.value }.getOrNull()
+            if (!viewModel.authState.value.isSignedIn && credentialManager != null) {
+                GoogleAuthHelper.attemptAutoSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onAuthSuccess = {
+                        viewModel.onAuthStateChanged(triggerSync = true)
+                    },
+                    onUnauthenticated = { viewModel.refreshCapabilities() }
+                )
+            } else {
+                viewModel.refreshCapabilities()
+            }
+        }
     }
 
     // If a persisted Firebase Auth session is already active AND profile setup was already done, skip onboarding
@@ -201,20 +215,6 @@ fun MaxApp(viewModel: MaxViewModel) {
         }
     }
 
-    val contactsPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.refreshCapabilities()
-        val pendingQuery = contactDisambiguation?.query
-        if (granted && pendingQuery != null) {
-            viewModel.searchContactsForDial(pendingQuery)
-        } else if (!granted) {
-            scope.launch {
-                snackbarHostState.showSnackbar("Contacts permission denied. MAX will not access your contacts.")
-            }
-        }
-    }
-
     // Zero-permission Android Photo Picker for AI Image Editing (Play Policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -236,7 +236,7 @@ fun MaxApp(viewModel: MaxViewModel) {
         authErrorMessage = null
         GoogleAuthHelper.onGoogleSignInClicked(
             context = context,
-            credentialManager = credentialManager,
+            credentialManager = credentialManagerHolder.value,
             scope = scope,
             onAuthSuccess = {
                 isSigningIn = false
@@ -258,6 +258,7 @@ fun MaxApp(viewModel: MaxViewModel) {
     }
 
     MaxTheme(preference = preferences.themePreference) {
+        ReportDrawn()
         if (!preferences.onboardingComplete) {
             OnboardingScreen(
                 isSigningIn = isSigningIn,
@@ -277,7 +278,28 @@ fun MaxApp(viewModel: MaxViewModel) {
             return@MaxTheme
         }
 
+        val executionStatus by viewModel.executionStatus.collectAsStateWithLifecycle()
+        val focusAlert by viewModel.focusCompletionAlert.collectAsStateWithLifecycle()
+        val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
+        val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
+
+        val contactsPermissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            viewModel.refreshCapabilities()
+            val pendingQuery = contactDisambiguation?.query
+            if (granted && pendingQuery != null) {
+                viewModel.searchContactsForDial(pendingQuery)
+            } else if (!granted) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Contacts permission denied. MAX will not access your contacts.")
+                }
+            }
+        }
+
         if (showSettingsOverlay) {
+            val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
+            val apiKeyTestState by viewModel.apiKeyTestState.collectAsStateWithLifecycle()
             val receipts by viewModel.receipts.collectAsStateWithLifecycle()
             BackHandler { showSettingsOverlay = false }
             SettingsPrivacyScreen(
@@ -291,7 +313,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                 onSignInGoogle = { triggerGoogleSignIn {} },
                 onSyncNow = { viewModel.syncWithCloud() },
                 onSignOut = {
-                    GoogleAuthHelper.signOut(credentialManager, scope) {
+                    GoogleAuthHelper.signOut(credentialManagerHolder.value, scope) {
                         viewModel.onSignedOut()
                     }
                 },
@@ -322,8 +344,6 @@ fun MaxApp(viewModel: MaxViewModel) {
             return@MaxTheme
         }
 
-        val sessionKey = authState.uid ?: "guest"
-        key(sessionKey) {
         val navController = rememberNavController()
         val backStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route ?: ROUTE_COMMAND
@@ -421,7 +441,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                                 .testTag("topbar_brand_logo")
                                         ) {
                                             Image(
-                                                painter = painterResource(id = R.drawable.ic_launcher_logo),
+                                                painter = painterResource(id = R.drawable.ic_brand_logo),
                                                 contentDescription = "MAX brand logo",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
@@ -559,8 +579,8 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val commandInputText by viewModel.commandInputText.collectAsStateWithLifecycle()
                                 val speechState by viewModel.speechState.collectAsStateWithLifecycle()
                                 val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
-                                val receipts by viewModel.receipts.collectAsStateWithLifecycle()
-                                val memories by viewModel.memories.collectAsStateWithLifecycle()
+                                val receipts by viewModel.homeRecentReceipts.collectAsStateWithLifecycle()
+                                val learnedMemoryCount by viewModel.homeLearnedMemoryCount.collectAsStateWithLifecycle()
                                 val learningState by viewModel.learningState.collectAsStateWithLifecycle()
                                 val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
 
@@ -573,7 +593,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     speechState = speechState,
                                     activityMonitor = activityMonitor,
                                     recentReceipts = receipts,
-                                    learnedMemoryCount = memories.size,
+                                    learnedMemoryCount = learnedMemoryCount,
                                     isLearningNow = learningState.isLearning,
                                     privateMode = preferences.privateMode,
                                     isOnline = isOnline,
@@ -627,7 +647,9 @@ fun MaxApp(viewModel: MaxViewModel) {
                                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     },
-                                    onCancelVoiceCommand = viewModel::cancelVoiceCapture
+                                    onCancelVoiceCommand = viewModel::cancelVoiceCapture,
+                                    onOpenCalendar = viewModel::openCalendarTab,
+                                    onOpenTodayOverview = viewModel::openTodayOverviewTab
                                 )
                             }
 
@@ -635,6 +657,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val tasks by viewModel.tasks.collectAsStateWithLifecycle()
                                 val taskCategories by viewModel.taskCategories.collectAsStateWithLifecycle()
                                 val todayCategoryFilter by viewModel.todayCategoryFilter.collectAsStateWithLifecycle()
+                                val selectedTodaySubTab by viewModel.selectedTodaySubTab.collectAsStateWithLifecycle()
                                 val reminders by viewModel.reminders.collectAsStateWithLifecycle()
                                 val expenses by viewModel.expenses.collectAsStateWithLifecycle()
                                 val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
@@ -647,6 +670,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     expenses = expenses,
                                     preferences = preferences,
                                     activityMonitor = activityMonitor,
+                                    initialSubTab = selectedTodaySubTab,
                                     onSelectCategory = viewModel::selectTodayCategory,
                                     onToggleTaskDone = viewModel::toggleTaskDone,
                                     onMarkReminderDone = viewModel::markReminderDone,
@@ -657,7 +681,8 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     onSendDailyDigestNow = viewModel::sendDailyDigestNow,
                                     onNavigateToCommand = { navigateToTab(ROUTE_COMMAND) },
                                     onNavigateToTasks = { navigateToTab(ROUTE_TASKS) },
-                                    onNavigateToHistory = { viewModel.openTasksTimelineHistory(todayCategoryFilter) }
+                                    onNavigateToHistory = { viewModel.openTasksTimelineHistory(todayCategoryFilter) },
+                                    onAddCalendarEvent = viewModel::createCalendarEvent
                                 )
                             }
 
@@ -679,46 +704,54 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     capabilities.firstOrNull { it.capability == PlatformCapability.EXACT_ALARMS }?.available ?: true
                                 }
 
+                                val tasksActions = remember(viewModel, context, notificationPermissionLauncher) {
+                                    TasksRemindersActions(
+                                        onSelectCategory = viewModel::selectTasksCategory,
+                                        onSelectTag = viewModel::selectTasksTag,
+                                        onSelectTaskFilter = viewModel::selectTasksSubFilter,
+                                        onAddCategory = viewModel::addCustomCategory,
+                                        onUpdateTaskCategoryAndTags = viewModel::updateTaskCategoryAndTags,
+                                        onAddTask = viewModel::addTaskManual,
+                                        onToggleTaskDone = viewModel::toggleTaskDone,
+                                        onToggleTopThree = viewModel::toggleTopThree,
+                                        onDeleteTask = viewModel::deleteTask,
+                                        onToggleTaskStep = viewModel::toggleTaskStep,
+                                        onRequestBreakdown = viewModel::requestAiTaskBreakdown,
+                                        onUpdateBreakdownStep = viewModel::updateBreakdownStep,
+                                        onRemoveBreakdownStep = viewModel::removeBreakdownStep,
+                                        onSaveBreakdown = viewModel::saveApprovedBreakdown,
+                                        onDismissBreakdown = viewModel::dismissBreakdownDialog,
+                                        onAddReminder = viewModel::addReminderManual,
+                                        onMarkReminderDone = viewModel::markReminderDone,
+                                        onSnoozeReminder = { viewModel.snoozeReminder(it, 15) },
+                                        onSkipReminder = viewModel::skipReminder,
+                                        onDeleteReminder = viewModel::deleteReminder,
+                                        onRequestNotificationPermission = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                openAppDetailsSettings(context)
+                                            }
+                                        },
+                                        onOpenAlarmSettings = { openExactAlarmSettings(context) }
+                                    )
+                                }
+
                                 TasksRemindersScreen(
-                                    tasks = tasks,
-                                    taskSteps = taskSteps,
-                                    categories = taskCategories,
-                                    tags = taskTags,
-                                    selectedCategory = tasksCategoryFilter,
-                                    selectedTag = tasksTagFilter,
-                                    taskFilter = tasksSubFilter,
-                                    reminders = reminders,
-                                    breakdownDialog = breakdownDialog,
-                                    notificationsEnabled = notificationsEnabled,
-                                    exactAlarmsEnabled = exactAlarmsEnabled,
-                                    onSelectCategory = viewModel::selectTasksCategory,
-                                    onSelectTag = viewModel::selectTasksTag,
-                                    onSelectTaskFilter = viewModel::selectTasksSubFilter,
-                                    onAddCategory = viewModel::addCustomCategory,
-                                    onUpdateTaskCategoryAndTags = viewModel::updateTaskCategoryAndTags,
-                                    onAddTask = viewModel::addTaskManual,
-                                    onToggleTaskDone = viewModel::toggleTaskDone,
-                                    onToggleTopThree = viewModel::toggleTopThree,
-                                    onDeleteTask = viewModel::deleteTask,
-                                    onToggleTaskStep = viewModel::toggleTaskStep,
-                                    onRequestBreakdown = viewModel::requestAiTaskBreakdown,
-                                    onUpdateBreakdownStep = viewModel::updateBreakdownStep,
-                                    onRemoveBreakdownStep = viewModel::removeBreakdownStep,
-                                    onSaveBreakdown = viewModel::saveApprovedBreakdown,
-                                    onDismissBreakdown = viewModel::dismissBreakdownDialog,
-                                    onAddReminder = viewModel::addReminderManual,
-                                    onMarkReminderDone = viewModel::markReminderDone,
-                                    onSnoozeReminder = { viewModel.snoozeReminder(it, 15) },
-                                    onSkipReminder = viewModel::skipReminder,
-                                    onDeleteReminder = viewModel::deleteReminder,
-                                    onRequestNotificationPermission = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        } else {
-                                            openAppDetailsSettings(context)
-                                        }
-                                    },
-                                    onOpenAlarmSettings = { openExactAlarmSettings(context) }
+                                    state = TasksRemindersUiState(
+                                        tasks = tasks,
+                                        taskSteps = taskSteps,
+                                        categories = taskCategories,
+                                        tags = taskTags,
+                                        selectedCategory = tasksCategoryFilter,
+                                        selectedTag = tasksTagFilter,
+                                        taskFilter = tasksSubFilter,
+                                        reminders = reminders,
+                                        breakdownDialog = breakdownDialog,
+                                        notificationsEnabled = notificationsEnabled,
+                                        exactAlarmsEnabled = exactAlarmsEnabled
+                                    ),
+                                    actions = tasksActions
                                 )
                             }
 
@@ -762,7 +795,8 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     onAddNote = viewModel::addNoteManual,
                                     onDeleteNote = viewModel::deleteNote,
                                     onAddVocabulary = viewModel::addVocabulary,
-                                    onDeleteVocabulary = viewModel::deleteVocabulary
+                                    onDeleteVocabulary = viewModel::deleteVocabulary,
+                                    onEditMemory = viewModel::editMemory
                                 )
                             }
 
@@ -829,7 +863,6 @@ fun MaxApp(viewModel: MaxViewModel) {
                 }
             }
         }
-        } // end key(sessionKey)
 
         // Global Contact Disambiguation Dialog (triggered from voice command "Call Rahul")
         val disambig = contactDisambiguation

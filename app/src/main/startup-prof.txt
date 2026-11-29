@@ -1,0 +1,22 @@
+# Android Startup Profile Rules for MAX-phone (com.aistudio.maxcommand.kxrqvn)
+# Orders classes in the primary DEX file to minimize page faults during cold app launch.
+
+HSPLcom/example/MaxApplication;-><init>()V
+HSPLcom/example/MaxApplication;->onCreate()V
+HSPLcom/example/MainActivity;-><init>()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/core/AppCheckHelperKt;->**(**)**
+HSPLcom/example/core/PlatformCapabilityRegistry;-><init>(Landroid/content/Context;)V
+HSPLcom/example/core/PlatformCapabilityRegistry;->snapshot(ZZZ)**
+HSPLcom/example/ui/MaxViewModel;-><init>(Landroid/app/Application;)V
+HSPLcom/example/data/local/UserPreferences;-><init>(**)**
+HSPLcom/example/data/local/UserPreferencesRepository;-><init>(Landroid/content/Context;)V
+HSPLcom/example/data/local/MaxDatabase$Companion;->getInstance(Landroid/content/Context;)Lcom/example/data/local/MaxDatabase;
+HSPLcom/example/ui/MaxAppKt;->**(**)**
+HSPLcom/example/ui/theme/ThemeKt;->**(**)**
+HSPLcom/example/ui/screens/OnboardingScreenKt;->**(**)**
+HSPLcom/example/ui/screens/CommandHomeScreenKt;->**(**)**
+HSPLcom/example/ui/screens/InteractiveVoiceStageSectionKt;->**(**)**
+HSPLcom/example/ui/screens/ActivityMonitorSectionKt;->**(**)**
+HSPLcom/example/ui/screens/CommandStagePanelsKt;->**(**)**
+HSPLcom/example/ui/components/TalkButtonAnimationControllerKt;->**(**)**

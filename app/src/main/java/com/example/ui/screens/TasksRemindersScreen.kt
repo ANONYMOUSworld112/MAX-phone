@@ -27,11 +27,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -43,11 +46,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -57,9 +63,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +94,7 @@ import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.CategoryBadgePill
 import com.example.ui.components.CategoryFilterRow
 import com.example.ui.components.DateGroupHeaderRow
+import com.example.ui.components.DateWiseTaskGroup
 import com.example.ui.components.DoneSoFarSummaryCard
 import com.example.ui.components.EditTaskCategoryTagsDialog
 import com.example.ui.components.TagFilterRow
@@ -94,42 +103,126 @@ import com.example.ui.components.TimelineTaskRow
 import com.example.ui.components.buildCategoryColorMap
 import com.example.ui.components.groupTasksDateAndTimeWise
 import com.example.ui.components.timelineTimestampUtc
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Immutable
+private data class TasksComputedSnapshot(
+    val categoryCounts: Map<String, Int>,
+    val allAvailableTags: List<String>,
+    val categoryAndTagFilteredTasks: List<TaskEntity>,
+    val stepsByTask: Map<String, List<TaskStepEntity>>
+)
+
+private fun computeTasksSnapshot(
+    tasks: List<TaskEntity>,
+    taskSteps: List<TaskStepEntity>,
+    tags: List<TaskTagEntity>,
+    selectedCategory: String?,
+    selectedTag: String?,
+    searchQuery: String,
+    priorityFilter: String
+): TasksComputedSnapshot {
+    val categoryCounts = tasks.groupingBy { it.category }.eachCount()
+    val fromTasks = tasks.flatMap { it.parsedTags() }
+    val fromDb = tags.map { it.name }
+    val allAvailableTags = (fromTasks + fromDb)
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinctBy { it.lowercase() }
+        .sortedBy { it.lowercase() }
+    val q = searchQuery.trim().lowercase()
+    val categoryAndTagFilteredTasks = tasks.filter { task ->
+        val catOk = selectedCategory == null || task.category.equals(selectedCategory, ignoreCase = true)
+        val tagOk = selectedTag == null || task.parsedTags().any { it.equals(selectedTag, ignoreCase = true) }
+        val prioOk = priorityFilter == "ALL" || task.priority.equals(priorityFilter, ignoreCase = true)
+        val queryOk = q.isEmpty() ||
+            task.title.lowercase().contains(q) ||
+            task.description.lowercase().contains(q) ||
+            task.category.lowercase().contains(q)
+        catOk && tagOk && prioOk && queryOk
+    }
+    val stepsByTask = taskSteps.groupBy { it.taskId }
+    return TasksComputedSnapshot(
+        categoryCounts = categoryCounts,
+        allAvailableTags = allAvailableTags,
+        categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
+        stepsByTask = stepsByTask
+    )
+}
+
+@Immutable
+private data class TasksTimelineComputedSnapshot(
+    val completedScopedTasks: List<TaskEntity>,
+    val dateGroups: List<DateWiseTaskGroup>
+)
+
+private fun computeTasksTimelineSnapshot(
+    categoryAndTagFilteredTasks: List<TaskEntity>,
+    taskFilter: String,
+    dateRangeFilter: String,
+    now: Long
+): TasksTimelineComputedSnapshot {
+    val completedScopedTasks = categoryAndTagFilteredTasks.filter { it.status == "DONE" }
+    val baseList = if (taskFilter == "DONE") completedScopedTasks else categoryAndTagFilteredTasks
+    val dateScopedList = when (dateRangeFilter) {
+        "TODAY" -> baseList.filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
+        "WEEK" -> baseList.filter { it.timelineTimestampUtc() >= now - 7L * 24L * 60L * 60L * 1000L }
+        "MONTH" -> baseList.filter { it.timelineTimestampUtc() >= now - 30L * 24L * 60L * 60L * 1000L }
+        else -> baseList
+    }
+    val dateGroups = groupTasksDateAndTimeWise(dateScopedList, now)
+    return TasksTimelineComputedSnapshot(
+        completedScopedTasks = completedScopedTasks,
+        dateGroups = dateGroups
+    )
+}
+
+@Immutable
+data class TasksRemindersUiState(
+    val tasks: List<TaskEntity>,
+    val taskSteps: List<TaskStepEntity>,
+    val categories: List<TaskCategoryEntity> = emptyList(),
+    val tags: List<TaskTagEntity> = emptyList(),
+    val selectedCategory: String? = null,
+    val selectedTag: String? = null,
+    val taskFilter: String = "OPEN",
+    val reminders: List<ReminderEntity>,
+    val breakdownDialog: BreakdownDialogState,
+    val notificationsEnabled: Boolean,
+    val exactAlarmsEnabled: Boolean
+)
+
+@Immutable
+data class TasksRemindersActions(
+    val onSelectCategory: (String?) -> Unit = {},
+    val onSelectTag: (String?) -> Unit = {},
+    val onSelectTaskFilter: (String) -> Unit = {},
+    val onAddCategory: (name: String, colorHex: Long) -> Unit = { _, _ -> },
+    val onUpdateTaskCategoryAndTags: (taskId: String, category: String, tags: List<String>) -> Unit = { _, _, _ -> },
+    val onAddTask: (title: String, desc: String, priority: String, category: String, topThree: Boolean, followUp: String?, dueAtUtc: Long?, tags: List<String>) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    val onToggleTaskDone: (String) -> Unit = {},
+    val onToggleTopThree: (String) -> Unit = {},
+    val onDeleteTask: (String) -> Unit = {},
+    val onToggleTaskStep: (String, Boolean) -> Unit = { _, _ -> },
+    val onRequestBreakdown: (TaskEntity) -> Unit = {},
+    val onUpdateBreakdownStep: (Int, String) -> Unit = { _, _ -> },
+    val onRemoveBreakdownStep: (Int) -> Unit = {},
+    val onSaveBreakdown: () -> Unit = {},
+    val onDismissBreakdown: () -> Unit = {},
+    val onAddReminder: (title: String, triggerAtUtc: Long, recurrenceFreq: String, recurrenceInterval: Int, priority: String) -> Unit = { _, _, _, _, _ -> },
+    val onMarkReminderDone: (String) -> Unit = {},
+    val onSnoozeReminder: (String) -> Unit = {},
+    val onSkipReminder: (String) -> Unit = {},
+    val onDeleteReminder: (String) -> Unit = {},
+    val onRequestNotificationPermission: () -> Unit = {},
+    val onOpenAlarmSettings: () -> Unit = {}
+)
 
 @Composable
 fun TasksRemindersScreen(
-    tasks: List<TaskEntity>,
-    taskSteps: List<TaskStepEntity>,
-    categories: List<TaskCategoryEntity> = emptyList(),
-    tags: List<TaskTagEntity> = emptyList(),
-    selectedCategory: String? = null,
-    selectedTag: String? = null,
-    taskFilter: String = "OPEN",
-    reminders: List<ReminderEntity>,
-    breakdownDialog: BreakdownDialogState,
-    notificationsEnabled: Boolean,
-    exactAlarmsEnabled: Boolean,
-    onSelectCategory: (String?) -> Unit = {},
-    onSelectTag: (String?) -> Unit = {},
-    onSelectTaskFilter: (String) -> Unit = {},
-    onAddCategory: (name: String, colorHex: Long) -> Unit = { _, _ -> },
-    onUpdateTaskCategoryAndTags: (taskId: String, category: String, tags: List<String>) -> Unit = { _, _, _ -> },
-    onAddTask: (title: String, desc: String, priority: String, category: String, topThree: Boolean, followUp: String?, dueAtUtc: Long?, tags: List<String>) -> Unit,
-    onToggleTaskDone: (String) -> Unit,
-    onToggleTopThree: (String) -> Unit,
-    onDeleteTask: (String) -> Unit,
-    onToggleTaskStep: (String, Boolean) -> Unit,
-    onRequestBreakdown: (TaskEntity) -> Unit,
-    onUpdateBreakdownStep: (Int, String) -> Unit,
-    onRemoveBreakdownStep: (Int) -> Unit,
-    onSaveBreakdown: () -> Unit,
-    onDismissBreakdown: () -> Unit,
-    onAddReminder: (title: String, triggerAtUtc: Long, recurrenceFreq: String, recurrenceInterval: Int, priority: String) -> Unit,
-    onMarkReminderDone: (String) -> Unit,
-    onSnoozeReminder: (String) -> Unit,
-    onSkipReminder: (String) -> Unit,
-    onDeleteReminder: (String) -> Unit,
-    onRequestNotificationPermission: () -> Unit,
-    onOpenAlarmSettings: () -> Unit
+    state: TasksRemindersUiState,
+    actions: TasksRemindersActions
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Tasks, 1 = Reminders
     var showAddTaskDialog by remember { mutableStateOf(false) }
@@ -137,9 +230,9 @@ fun TasksRemindersScreen(
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var editingMetaTask by remember { mutableStateOf<TaskEntity?>(null) }
 
-    val activeTaskCount = remember(tasks) { tasks.count { it.status != "DONE" } }
-    val activeReminderCount = remember(reminders) {
-        reminders.count { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+    val activeTaskCount = remember(state.tasks) { state.tasks.count { it.status != "DONE" } }
+    val activeReminderCount = remember(state.reminders) {
+        state.reminders.count { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -160,36 +253,36 @@ fun TasksRemindersScreen(
 
             if (selectedTab == 0) {
                 TasksTabSection(
-                    tasks = tasks,
-                    taskSteps = taskSteps,
-                    categories = categories,
-                    tags = tags,
-                    selectedCategory = selectedCategory,
-                    selectedTag = selectedTag,
-                    taskFilter = taskFilter,
-                    onSelectCategory = onSelectCategory,
-                    onSelectTag = onSelectTag,
-                    onSelectTaskFilter = onSelectTaskFilter,
+                    tasks = state.tasks,
+                    taskSteps = state.taskSteps,
+                    categories = state.categories,
+                    tags = state.tags,
+                    selectedCategory = state.selectedCategory,
+                    selectedTag = state.selectedTag,
+                    taskFilter = state.taskFilter,
+                    onSelectCategory = actions.onSelectCategory,
+                    onSelectTag = actions.onSelectTag,
+                    onSelectTaskFilter = actions.onSelectTaskFilter,
                     onShowAddCategoryDialog = { showAddCategoryDialog = true },
                     onEditTaskMeta = { editingMetaTask = it },
-                    onToggleTaskDone = onToggleTaskDone,
-                    onToggleTopThree = onToggleTopThree,
-                    onDeleteTask = onDeleteTask,
-                    onToggleTaskStep = onToggleTaskStep,
-                    onRequestBreakdown = onRequestBreakdown
+                    onToggleTaskDone = actions.onToggleTaskDone,
+                    onToggleTopThree = actions.onToggleTopThree,
+                    onDeleteTask = actions.onDeleteTask,
+                    onToggleTaskStep = actions.onToggleTaskStep,
+                    onRequestBreakdown = actions.onRequestBreakdown
                 )
             } else {
                 RemindersTabSection(
-                    reminders = reminders,
+                    reminders = state.reminders,
                     activeReminderCount = activeReminderCount,
-                    notificationsEnabled = notificationsEnabled,
-                    exactAlarmsEnabled = exactAlarmsEnabled,
-                    onMarkReminderDone = onMarkReminderDone,
-                    onSnoozeReminder = onSnoozeReminder,
-                    onSkipReminder = onSkipReminder,
-                    onDeleteReminder = onDeleteReminder,
-                    onRequestNotificationPermission = onRequestNotificationPermission,
-                    onOpenAlarmSettings = onOpenAlarmSettings
+                    notificationsEnabled = state.notificationsEnabled,
+                    exactAlarmsEnabled = state.exactAlarmsEnabled,
+                    onMarkReminderDone = actions.onMarkReminderDone,
+                    onSnoozeReminder = actions.onSnoozeReminder,
+                    onSkipReminder = actions.onSkipReminder,
+                    onDeleteReminder = actions.onDeleteReminder,
+                    onRequestNotificationPermission = actions.onRequestNotificationPermission,
+                    onOpenAlarmSettings = actions.onOpenAlarmSettings
                 )
             }
         }
@@ -209,12 +302,12 @@ fun TasksRemindersScreen(
 
     if (showAddTaskDialog) {
         AddTaskDialog(
-            categories = categories,
-            existingTags = tags,
-            initialCategory = selectedCategory ?: "Personal",
+            categories = state.categories,
+            existingTags = state.tags,
+            initialCategory = state.selectedCategory ?: "Personal",
             onDismiss = { showAddTaskDialog = false },
             onSave = { title, desc, prio, cat, top3, followUp, dueAt, taskTags ->
-                onAddTask(title, desc, prio, cat, top3, followUp, dueAt, taskTags)
+                actions.onAddTask(title, desc, prio, cat, top3, followUp, dueAt, taskTags)
                 showAddTaskDialog = false
             }
         )
@@ -224,7 +317,7 @@ fun TasksRemindersScreen(
         AddCategoryDialog(
             onDismiss = { showAddCategoryDialog = false },
             onSave = { name, colorHex ->
-                onAddCategory(name, colorHex)
+                actions.onAddCategory(name, colorHex)
                 showAddCategoryDialog = false
             }
         )
@@ -234,11 +327,11 @@ fun TasksRemindersScreen(
     if (editingTask != null) {
         EditTaskCategoryTagsDialog(
             task = editingTask,
-            categories = categories,
-            existingTags = tags,
+            categories = state.categories,
+            existingTags = state.tags,
             onDismiss = { editingMetaTask = null },
             onSave = { newCategory, newTags ->
-                onUpdateTaskCategoryAndTags(editingTask.id, newCategory, newTags)
+                actions.onUpdateTaskCategoryAndTags(editingTask.id, newCategory, newTags)
                 editingMetaTask = null
             }
         )
@@ -248,18 +341,18 @@ fun TasksRemindersScreen(
         AddReminderDialog(
             onDismiss = { showAddReminderDialog = false },
             onSave = { title, triggerAt, freq, interval, prio ->
-                onAddReminder(title, triggerAt, freq, interval, prio)
+                actions.onAddReminder(title, triggerAt, freq, interval, prio)
                 showAddReminderDialog = false
             }
         )
     }
 
     TaskBreakdownDialogHost(
-        breakdownDialog = breakdownDialog,
-        onUpdateBreakdownStep = onUpdateBreakdownStep,
-        onRemoveBreakdownStep = onRemoveBreakdownStep,
-        onSaveBreakdown = onSaveBreakdown,
-        onDismissBreakdown = onDismissBreakdown
+        breakdownDialog = state.breakdownDialog,
+        onUpdateBreakdownStep = actions.onUpdateBreakdownStep,
+        onRemoveBreakdownStep = actions.onRemoveBreakdownStep,
+        onSaveBreakdown = actions.onSaveBreakdown,
+        onDismissBreakdown = actions.onDismissBreakdown
     )
 }
 
@@ -290,6 +383,7 @@ private fun TasksRemindersSegmentedHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ColumnScope.TasksTabSection(
     tasks: List<TaskEntity>,
@@ -310,30 +404,93 @@ private fun ColumnScope.TasksTabSection(
     onToggleTaskStep: (String, Boolean) -> Unit,
     onRequestBreakdown: (TaskEntity) -> Unit
 ) {
-    val categoryCounts = remember(tasks) {
-        tasks.groupingBy { it.category }.eachCount()
-    }
+    var searchQuery by remember { mutableStateOf("") }
+    var priorityFilter by remember { mutableStateOf("ALL") }
+    var showFilterSheet by remember { mutableStateOf(false) }
+
     val categoryColorMap = remember(categories) {
         buildCategoryColorMap(categories)
     }
-    val allAvailableTags = remember(tasks, tags) {
-        val fromTasks = tasks.flatMap { it.parsedTags() }
-        val fromDb = tags.map { it.name }
-        (fromTasks + fromDb)
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
-            .sortedBy { it.lowercase() }
+    val initialTasksSnapshot = remember {
+        computeTasksSnapshot(
+            tasks = tasks,
+            taskSteps = taskSteps,
+            tags = tags,
+            selectedCategory = selectedCategory,
+            selectedTag = selectedTag,
+            searchQuery = searchQuery,
+            priorityFilter = priorityFilter
+        )
     }
-    val categoryAndTagFilteredTasks = remember(tasks, selectedCategory, selectedTag) {
-        if (selectedCategory == null && selectedTag == null) {
-            tasks
-        } else {
-            tasks.filter { task ->
-                val catOk = selectedCategory == null || task.category.equals(selectedCategory, ignoreCase = true)
-                val tagOk = selectedTag == null || task.parsedTags().any { it.equals(selectedTag, ignoreCase = true) }
-                catOk && tagOk
-            }
+    val tasksSnapshot by produceState(
+        initialValue = initialTasksSnapshot,
+        tasks,
+        taskSteps,
+        tags,
+        selectedCategory,
+        selectedTag,
+        searchQuery,
+        priorityFilter
+    ) {
+        value = withContext(Dispatchers.Default) {
+            computeTasksSnapshot(
+                tasks = tasks,
+                taskSteps = taskSteps,
+                tags = tags,
+                selectedCategory = selectedCategory,
+                selectedTag = selectedTag,
+                searchQuery = searchQuery,
+                priorityFilter = priorityFilter
+            )
+        }
+    }
+
+    val categoryCounts = tasksSnapshot.categoryCounts
+    val allAvailableTags = tasksSnapshot.allAvailableTags
+    val categoryAndTagFilteredTasks = tasksSnapshot.categoryAndTagFilteredTasks
+    val stepsByTask = tasksSnapshot.stepsByTask
+
+    // Search + Filter Sheet trigger bar
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("tasks_search_input"),
+            placeholder = { Text("Search tasks...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp)
+        )
+
+        val activeFilterCount = (if (selectedCategory != null) 1 else 0) +
+            (if (selectedTag != null) 1 else 0) +
+            (if (priorityFilter != "ALL") 1 else 0)
+
+        OutlinedButton(
+            onClick = { showFilterSheet = true },
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.testTag("tasks_open_filter_sheet_button")
+        ) {
+            Icon(Icons.Rounded.FilterList, contentDescription = "Open task filters", modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = if (activeFilterCount > 0) "Filters ($activeFilterCount)" else "Filters",
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 
@@ -353,12 +510,14 @@ private fun ColumnScope.TasksTabSection(
         tagPrefix = "tasks_cat"
     )
 
-    TagFilterRow(
-        availableTags = allAvailableTags,
-        selectedTag = selectedTag,
-        onSelectTag = onSelectTag,
-        tagPrefix = "tasks_tag"
-    )
+    if (selectedTag != null) {
+        TagFilterRow(
+            availableTags = allAvailableTags,
+            selectedTag = selectedTag,
+            onSelectTag = onSelectTag,
+            tagPrefix = "tasks_tag"
+        )
+    }
 
     if (taskFilter == "DONE" || taskFilter == "TIMELINE") {
         TasksTimelineLazyList(
@@ -374,7 +533,6 @@ private fun ColumnScope.TasksTabSection(
             modifier = Modifier.weight(1f)
         )
     } else {
-        val stepsByTask = remember(taskSteps) { taskSteps.groupBy { it.taskId } }
         TasksStandardLazyList(
             categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
             stepsByTask = stepsByTask,
@@ -392,6 +550,86 @@ private fun ColumnScope.TasksTabSection(
             onRequestBreakdown = onRequestBreakdown,
             modifier = Modifier.weight(1f)
         )
+    }
+
+    if (showFilterSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilterSheet = false }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Filter Tasks",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = {
+                            onSelectCategory(null)
+                            onSelectTag(null)
+                            priorityFilter = "ALL"
+                            onSelectTaskFilter("OPEN")
+                        },
+                        modifier = Modifier.testTag("tasks_reset_filters_button")
+                    ) {
+                        Text("Reset All")
+                    }
+                }
+
+                Text("Priority", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val priorities = listOf("ALL" to "All", "HIGH" to "High", "MEDIUM" to "Medium", "LOW" to "Low")
+                    items(priorities, key = { it.first }) { (key, label) ->
+                        FilterChip(
+                            selected = priorityFilter == key,
+                            onClick = { priorityFilter = key },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("tasks_prio_${key.lowercase()}")
+                        )
+                    }
+                }
+
+                Text("Category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                CategoryFilterRow(
+                    categories = categories,
+                    selectedCategory = selectedCategory,
+                    taskCountsByCategory = categoryCounts,
+                    totalCount = tasks.size,
+                    onSelectCategory = onSelectCategory,
+                    onAddCategoryClick = onShowAddCategoryDialog,
+                    tagPrefix = "sheet_tasks_cat"
+                )
+
+                if (allAvailableTags.isNotEmpty()) {
+                    Text("Tags", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    TagFilterRow(
+                        availableTags = allAvailableTags,
+                        selectedTag = selectedTag,
+                        onSelectTag = onSelectTag,
+                        tagPrefix = "sheet_tasks_tag"
+                    )
+                }
+
+                Button(
+                    onClick = { showFilterSheet = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 16.dp)
+                        .testTag("tasks_apply_filters_button")
+                ) {
+                    Text("Show ${categoryAndTagFilteredTasks.size} Tasks")
+                }
+            }
+        }
     }
 }
 
@@ -458,19 +696,32 @@ private fun TasksTimelineLazyList(
     val dateRangeRowState = rememberLazyListState()
     val now = remember(categoryAndTagFilteredTasks, dateRangeFilter) { System.currentTimeMillis() }
 
-    val completedScopedTasks = remember(categoryAndTagFilteredTasks) {
-        categoryAndTagFilteredTasks.filter { it.status == "DONE" }
+    val initialTimelineSnapshot = remember {
+        computeTasksTimelineSnapshot(
+            categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
+            taskFilter = taskFilter,
+            dateRangeFilter = dateRangeFilter,
+            now = now
+        )
     }
-    val dateGroups = remember(categoryAndTagFilteredTasks, completedScopedTasks, taskFilter, dateRangeFilter, now) {
-        val baseList = if (taskFilter == "DONE") completedScopedTasks else categoryAndTagFilteredTasks
-        val dateScopedList = when (dateRangeFilter) {
-            "TODAY" -> baseList.filter { isSameLocalDay(it.timelineTimestampUtc(), now) }
-            "WEEK" -> baseList.filter { it.timelineTimestampUtc() >= now - 7L * 24L * 60L * 60L * 1000L }
-            "MONTH" -> baseList.filter { it.timelineTimestampUtc() >= now - 30L * 24L * 60L * 60L * 1000L }
-            else -> baseList
+    val timelineSnapshot by produceState(
+        initialValue = initialTimelineSnapshot,
+        categoryAndTagFilteredTasks,
+        taskFilter,
+        dateRangeFilter,
+        now
+    ) {
+        value = withContext(Dispatchers.Default) {
+            computeTasksTimelineSnapshot(
+                categoryAndTagFilteredTasks = categoryAndTagFilteredTasks,
+                taskFilter = taskFilter,
+                dateRangeFilter = dateRangeFilter,
+                now = now
+            )
         }
-        groupTasksDateAndTimeWise(dateScopedList, now)
     }
+    val completedScopedTasks = timelineSnapshot.completedScopedTasks
+    val dateGroups = timelineSnapshot.dateGroups
     val dateRangeOptions = remember {
         listOf(
             "ALL" to "All Dates",
