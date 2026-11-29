@@ -168,19 +168,28 @@ data class CloudPullBundle(
  * Opt-in per-user Firestore cloud backup & sync.
  * Strictly gated behind authenticated Google UID and named R.string.firestore_database_id.
  */
-class FirestoreSyncRepository(private val db: FirebaseFirestore) {
+class FirestoreSyncRepository private constructor(
+    private val dbProvider: () -> FirebaseFirestore
+) {
+    private val db: FirebaseFirestore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        dbProvider()
+    }
 
-    constructor(context: Context) : this(
-        run {
-            runCatching { com.google.firebase.FirebaseApp.initializeApp(context.applicationContext) }
-            FirebaseFirestore.getInstance(
-                context.applicationContext.getString(R.string.firestore_database_id)
-            )
+    constructor(db: FirebaseFirestore) : this({ db })
+
+    constructor(context: Context) : this({
+        val appContext = context.applicationContext
+        if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
+            runCatching { com.google.firebase.FirebaseApp.initializeApp(appContext) }
         }
-    )
+        GoogleAuthHelper.ensureAuthInitialized(appContext)
+        FirebaseFirestore.getInstance(
+            appContext.getString(R.string.firestore_database_id)
+        )
+    })
 
     private fun requireUserId(): String {
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = GoogleAuthHelper.currentUser?.uid
         if (uid.isNullOrBlank()) {
             throw IllegalStateException("Google Sign-In is required before syncing to cloud.")
         }
@@ -188,14 +197,14 @@ class FirestoreSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun ensureUserProfile(): Result<Unit> {
-        val uid = Firebase.auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val user = GoogleAuthHelper.currentUser
+        val uid = user?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
-            val user = Firebase.auth.currentUser
-            val displayName = (user?.displayName?.takeIf { it.isNotBlank() } ?: "MAX User").take(100)
-            val email = user?.email?.take(200)
+            val displayName = (user.displayName?.takeIf { it.isNotBlank() } ?: "MAX User").take(100)
+            val email = user.email?.take(200)
             val tz = TimeZone.getDefault().id.take(64)
 
             if (!snap.exists()) {

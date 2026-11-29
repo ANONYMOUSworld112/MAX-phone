@@ -33,12 +33,39 @@ import kotlinx.coroutines.withContext
 object GoogleAuthHelper {
     private const val TAG = "Auth"
 
+    @Volatile
+    private var cachedAuth: FirebaseAuth? = null
+
+    fun ensureAuthInitialized(context: Context): FirebaseAuth? {
+        cachedAuth?.let { return it }
+        return synchronized(this) {
+            cachedAuth?.let { return@synchronized it }
+            runCatching {
+                val appContext = context.applicationContext
+                if (com.google.firebase.FirebaseApp.getApps(appContext).isEmpty()) {
+                    com.google.firebase.FirebaseApp.initializeApp(appContext)
+                }
+                FirebaseAuth.getInstance().also { cachedAuth = it }
+            }.getOrNull()
+        }
+    }
+
+    fun sharedAuth(): FirebaseAuth {
+        cachedAuth?.let { return it }
+        return synchronized(this) {
+            cachedAuth ?: Firebase.auth.also { cachedAuth = it }
+        }
+    }
+
+    val currentUser: FirebaseUser?
+        get() = runCatching { sharedAuth().currentUser }.getOrNull()
+
     /**
      * Reactive FirebaseAuth session stream that restores persisted sessions across app launches
      * and notifies observers immediately on sign-in, token refresh, or sign-out.
      */
     fun observeAuthState(): Flow<FirebaseUser?> = callbackFlow {
-        val auth = Firebase.auth
+        val auth = sharedAuth()
         trySend(auth.currentUser)
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             trySend(firebaseAuth.currentUser)
@@ -62,8 +89,9 @@ object GoogleAuthHelper {
         onAuthSuccess: () -> Unit,
         onUnauthenticated: () -> Unit
     ) {
+        ensureAuthInitialized(context)
         // Firebase Auth persists the user session on-device across launches.
-        if (Firebase.auth.currentUser != null) {
+        if (currentUser != null) {
             onAuthSuccess()
             return
         }

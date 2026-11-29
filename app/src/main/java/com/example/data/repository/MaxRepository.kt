@@ -2001,46 +2001,79 @@ fun formatInr(amountMinorUnits: Long): String {
     }
 }
 
+private val shortTimeFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault())
+}
+
+private val timeOnlyFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
+}
+
+private val dateKeyFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+}
+
+private val shortDayMonthFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM", Locale.getDefault())
+}
+
+private val weekdayShortMonthFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("EEE, dd MMM", Locale.getDefault())
+}
+
+private val weekdayMonthYearFormatThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
+}
+
+private val primaryCalendarThreadLocal = object : ThreadLocal<Calendar>() {
+    override fun initialValue(): Calendar = Calendar.getInstance()
+}
+
+private val secondaryCalendarThreadLocal = object : ThreadLocal<Calendar>() {
+    override fun initialValue(): Calendar = Calendar.getInstance()
+}
+
 fun formatShortTime(epochMillis: Long): String {
-    val sdf = SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault())
-    return sdf.format(Date(epochMillis))
+    return shortTimeFormatThreadLocal.get()!!.format(Date(epochMillis))
 }
 
 fun formatTimeOnly(epochMillis: Long): String {
-    val sdf = SimpleDateFormat("h:mm a", Locale.getDefault())
-    return sdf.format(Date(epochMillis))
+    return timeOnlyFormatThreadLocal.get()!!.format(Date(epochMillis))
 }
 
 fun formatDateKey(epochMillis: Long): String {
-    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    return sdf.format(Date(epochMillis))
+    return dateKeyFormatThreadLocal.get()!!.format(Date(epochMillis))
 }
 
 fun formatDateHeader(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
-    val targetCal = Calendar.getInstance().apply { timeInMillis = epochMillis }
-    val todayCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-    val yesterdayCal = Calendar.getInstance().apply {
-        timeInMillis = nowMillis
-        add(Calendar.DAY_OF_YEAR, -1)
-    }
-    val shortDate = SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(epochMillis))
+    val targetCal = primaryCalendarThreadLocal.get()!!.apply { timeInMillis = epochMillis }
+    val refCal = secondaryCalendarThreadLocal.get()!!.apply { timeInMillis = nowMillis }
+    val targetYear = targetCal.get(Calendar.YEAR)
+    val targetDay = targetCal.get(Calendar.DAY_OF_YEAR)
+    val todayYear = refCal.get(Calendar.YEAR)
+    val todayDay = refCal.get(Calendar.DAY_OF_YEAR)
+
+    refCal.add(Calendar.DAY_OF_YEAR, -1)
+    val yesterdayYear = refCal.get(Calendar.YEAR)
+    val yesterdayDay = refCal.get(Calendar.DAY_OF_YEAR)
+
+    val date = Date(epochMillis)
     return when {
-        targetCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
-            targetCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR) ->
-            "Today • $shortDate"
-        targetCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
-            targetCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR) ->
-            "Yesterday • $shortDate"
-        targetCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) ->
-            SimpleDateFormat("EEE, dd MMM", Locale.getDefault()).format(Date(epochMillis))
+        targetYear == todayYear && targetDay == todayDay ->
+            "Today • ${shortDayMonthFormatThreadLocal.get()!!.format(date)}"
+        targetYear == yesterdayYear && targetDay == yesterdayDay ->
+            "Yesterday • ${shortDayMonthFormatThreadLocal.get()!!.format(date)}"
+        targetYear == todayYear ->
+            weekdayShortMonthFormatThreadLocal.get()!!.format(date)
         else ->
-            SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault()).format(Date(epochMillis))
+            weekdayMonthYearFormatThreadLocal.get()!!.format(date)
     }
 }
 
 fun isSameLocalDay(epochA: Long, epochB: Long = System.currentTimeMillis()): Boolean {
-    val calA = Calendar.getInstance().apply { timeInMillis = epochA }
-    val calB = Calendar.getInstance().apply { timeInMillis = epochB }
+    val calA = primaryCalendarThreadLocal.get()!!.apply { timeInMillis = epochA }
+    val calB = secondaryCalendarThreadLocal.get()!!.apply { timeInMillis = epochB }
     return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
         calA.get(Calendar.DAY_OF_YEAR) == calB.get(Calendar.DAY_OF_YEAR)
 }
+

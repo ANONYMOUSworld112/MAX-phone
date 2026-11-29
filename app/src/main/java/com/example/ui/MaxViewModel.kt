@@ -61,6 +61,7 @@ import com.example.platform.SpeechState
 import com.example.ui.theme.ThemePreference
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -71,10 +72,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Collections
 import java.util.TimeZone
 
 sealed interface CommandStage {
@@ -318,6 +322,11 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _focusState = MutableStateFlow(FocusTimerState())
     val focusState: StateFlow<FocusTimerState> = _focusState.asStateFlow()
 
+    val focusCompletionAlert: StateFlow<FocusCompletionAlert?> = _focusState
+        .map { it.completionAlert }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val _breakdownDialog = MutableStateFlow<BreakdownDialogState>(BreakdownDialogState.Hidden)
     val breakdownDialog: StateFlow<BreakdownDialogState> = _breakdownDialog.asStateFlow()
 
@@ -330,7 +339,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _vaultSearchPrefill = MutableStateFlow("")
     val vaultSearchPrefill: StateFlow<String> = _vaultSearchPrefill.asStateFlow()
 
-    private val _userSession = MutableStateFlow(UserSessionContext.fromFirebaseUser(Firebase.auth.currentUser))
+    private val _userSession = MutableStateFlow(UserSessionContext.fromFirebaseUser(GoogleAuthHelper.currentUser))
     val userSession: StateFlow<UserSessionContext> = _userSession.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -341,8 +350,11 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _authState = MutableStateFlow(currentAuthSnapshot())
     val authState: StateFlow<AuthUiState> = _authState.asStateFlow()
 
-    private val _capabilitySnapshot = MutableStateFlow<List<CapabilityStatus>>(capabilities.snapshot())
+    private val _capabilitySnapshot = MutableStateFlow<List<CapabilityStatus>>(capabilities.defaultSnapshot())
     val capabilitySnapshot: StateFlow<List<CapabilityStatus>> = _capabilitySnapshot.asStateFlow()
+
+    private val _isOnlineState = MutableStateFlow(true)
+    val isOnlineState: StateFlow<Boolean> = _isOnlineState.asStateFlow()
 
     private val _bannerEvents = MutableSharedFlow<UiBannerEvent>(extraBufferCapacity = 8)
     val bannerEvents: SharedFlow<UiBannerEvent> = _bannerEvents.asSharedFlow()
@@ -387,12 +399,12 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private var focusTickerJob: Job? = null
     private var activityMonitorJob: Job? = null
     private var lastSyncedUid: String? = null
-    private val remindedActivityKeys = mutableSetOf<String>()
+    private val remindedActivityKeys: MutableSet<String> = Collections.synchronizedSet(mutableSetOf<String>())
     private var turnsSinceLastReflection: Int = 0
     private val textSessionId: String = java.util.UUID.randomUUID().toString()
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.ensureDefaultCategories()
             repository.reconcileAllReminders()
             val prefs = prefsRepo.preferencesFlow.first()
@@ -402,13 +414,15 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 hour = prefs.dailyDigestHour,
                 minute = prefs.dailyDigestMinute
             )
+            _capabilitySnapshot.value = capabilities.snapshot()
+            _isOnlineState.value = capabilities.isOnline()
         }
         observeFirebaseAuthSession()
         startActivityMonitorLoop()
     }
 
     private fun observeFirebaseAuthSession() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             GoogleAuthHelper.observeAuthState().collect { firebaseUser ->
                 val previousUid = _userSession.value.uid
                 if (firebaseUser != null) {
@@ -425,7 +439,9 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                         email = firebaseUser.email,
                         photoUrl = firebaseUser.photoUrl?.toString()
                     )
-                    if (lastSyncedUid != firebaseUser.uid && capabilities.isOnline()) {
+                    val online = capabilities.isOnline()
+                    _isOnlineState.value = online
+                    if (lastSyncedUid != firebaseUser.uid && online) {
                         lastSyncedUid = firebaseUser.uid
                         syncWithCloud()
                     }
@@ -445,15 +461,18 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshCapabilities() {
-        _capabilitySnapshot.value = capabilities.snapshot()
-        _authState.value = currentAuthSnapshot(
-            isSyncing = _authState.value.isSyncing,
-            lastSyncMessage = _authState.value.lastSyncMessage
-        )
+        viewModelScope.launch(Dispatchers.IO) {
+            _capabilitySnapshot.value = capabilities.snapshot()
+            _isOnlineState.value = capabilities.isOnline()
+            _authState.value = currentAuthSnapshot(
+                isSyncing = _authState.value.isSyncing,
+                lastSyncMessage = _authState.value.lastSyncMessage
+            )
+        }
     }
 
     private fun currentAuthSnapshot(isSyncing: Boolean = false, lastSyncMessage: String? = null): AuthUiState {
-        val user = Firebase.auth.currentUser
+        val user = GoogleAuthHelper.currentUser
         return AuthUiState(
             uid = user?.uid,
             isSignedIn = user != null,
@@ -2765,16 +2784,28 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startActivityMonitorLoop() {
         activityMonitorJob?.cancel()
-        activityMonitorJob = viewModelScope.launch {
+        activityMonitorJob = viewModelScope.launch(Dispatchers.Default) {
+            // Brief initial yield so the first Compose UI frame renders immediately without contention
+            delay(250L)
             while (true) {
                 evaluateMonitoredActivities()
                 val now = System.currentTimeMillis()
-                val hasFastCountdown = _focusState.value.isRunning ||
-                    _activityMonitorState.value.activeItems.any { item ->
+                val activeItems = _activityMonitorState.value.activeItems
+                val hasSecondLevelCountdown = _focusState.value.isRunning ||
+                    activeItems.any { item ->
                         val target = item.targetAtUtc
-                        target != null && (target - now) in -60_000L..120_000L
+                        target != null && (target - now) in -5_000L..60_000L
                     }
-                delay(if (hasFastCountdown) 1_000L else 10_000L)
+                val hasNearTermItem = activeItems.any { item ->
+                    val target = item.targetAtUtc
+                    target != null && (target - now) in -300_000L..600_000L
+                }
+                val nextDelayMs = when {
+                    hasSecondLevelCountdown -> 1_000L
+                    hasNearTermItem -> 15_000L
+                    else -> 30_000L
+                }
+                delay(nextDelayMs)
             }
         }
     }
@@ -3025,9 +3056,8 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             totalSec <= 0L -> "Due now • Say Done"
             totalSec < 60L -> "${totalSec}s left"
             totalSec < 3600L -> {
-                val mins = totalSec / 60L
-                val secs = totalSec % 60L
-                if (mins < 5L) "${mins}m ${secs}s left" else "${mins}m left"
+                val mins = (totalSec + 30L) / 60L
+                "${mins.coerceAtLeast(1L)}m left"
             }
             totalSec < 86_400L -> {
                 val hrs = totalSec / 3600L

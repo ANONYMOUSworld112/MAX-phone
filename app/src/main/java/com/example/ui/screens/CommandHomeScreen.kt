@@ -1509,13 +1509,17 @@ private fun LiveActivityMonitorCard(
                     }
                 }
             } else {
-                val displayed = if (showAllActive) monitorState.activeItems else monitorState.activeItems.take(4)
+                val displayed = remember(monitorState.activeItems, showAllActive) {
+                    if (showAllActive) monitorState.activeItems else monitorState.activeItems.take(4)
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     displayed.forEach { item ->
-                        MonitoredActivityRow(
-                            item = item,
-                            onFinishNow = { onFinishNow(item) }
-                        )
+                        androidx.compose.runtime.key(item.id) {
+                            MonitoredActivityRow(
+                                item = item,
+                                onFinishNow = { onFinishNow(item) }
+                            )
+                        }
                     }
                     if (monitorState.activeItems.size > 4) {
                         Row(
@@ -1540,6 +1544,9 @@ private fun LiveActivityMonitorCard(
 
             // Recently Finished & Flagged COMPLETED Banner Stack
             if (monitorState.recentlyCompleted.isNotEmpty()) {
+                val displayedCompleted = remember(monitorState.recentlyCompleted) {
+                    monitorState.recentlyCompleted.take(3)
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Finished & Flagged Completed",
@@ -1547,13 +1554,15 @@ private fun LiveActivityMonitorCard(
                         color = completedGreen,
                         fontWeight = FontWeight.SemiBold
                     )
-                    monitorState.recentlyCompleted.take(3).forEach { notice ->
-                        CompletedActivityRow(
-                            notice = notice,
-                            accentGreen = completedGreen,
-                            onUndo = notice.undoOperationId?.let { opId -> { onUndo(opId) } },
-                            onDismiss = { onDismissCompleted(notice.id) }
-                        )
+                    displayedCompleted.forEach { notice ->
+                        androidx.compose.runtime.key(notice.id) {
+                            CompletedActivityRow(
+                                notice = notice,
+                                accentGreen = completedGreen,
+                                onUndo = notice.undoOperationId?.let { opId -> { onUndo(opId) } },
+                                onDismiss = { onDismissCompleted(notice.id) }
+                            )
+                        }
                     }
                 }
             }

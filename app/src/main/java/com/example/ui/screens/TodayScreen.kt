@@ -74,7 +74,7 @@ import com.example.ui.components.CategoryBadgePill
 import com.example.ui.components.CategoryFilterRow
 import com.example.ui.components.TaskTagsStrip
 import com.example.ui.components.TimelineTaskRow
-import com.example.ui.components.resolveCategoryColor
+import com.example.ui.components.buildCategoryColorMap
 import com.example.ui.components.timelineTimestampUtc
 
 @Composable
@@ -108,6 +108,9 @@ fun TodayScreen(
 
     val categoryCounts = remember(tasks) {
         tasks.groupingBy { it.category }.eachCount()
+    }
+    val categoryColorMap = remember(categories) {
+        buildCategoryColorMap(categories)
     }
     val scopedTasks = remember(tasks, selectedCategory) {
         if (selectedCategory == null) tasks
@@ -238,7 +241,9 @@ fun TodayScreen(
 
             // Daily Digest Card (Completed Tasks + Logged Expenses Summary & Preferred Schedule)
             item(key = "today_daily_digest_card", contentType = "daily_digest_card") {
-                val digestTimeLabel = formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
+                val digestTimeLabel = remember(preferences.dailyDigestHour, preferences.dailyDigestMinute) {
+                    formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
+                }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     shape = RoundedCornerShape(18.dp),
@@ -510,7 +515,7 @@ fun TodayScreen(
                 ) { task ->
                     TodayTaskRow(
                         task = task,
-                        categoryColor = resolveCategoryColor(task.category, categories),
+                        categoryColor = categoryColorMap[task.category.lowercase()] ?: Color(0xFFD4AF37),
                         onToggleDone = { onToggleTaskDone(task.id) }
                     )
                 }
@@ -567,7 +572,7 @@ fun TodayScreen(
                 ) { task ->
                     TodayTaskRow(
                         task = task,
-                        categoryColor = resolveCategoryColor(task.category, categories),
+                        categoryColor = categoryColorMap[task.category.lowercase()] ?: Color(0xFFD4AF37),
                         onToggleDone = { onToggleTaskDone(task.id) }
                     )
                 }
@@ -592,7 +597,7 @@ fun TodayScreen(
                 ) { task ->
                     TodayTaskRow(
                         task = task,
-                        categoryColor = resolveCategoryColor(task.category, categories),
+                        categoryColor = categoryColorMap[task.category.lowercase()] ?: Color(0xFFD4AF37),
                         onToggleDone = { onToggleTaskDone(task.id) }
                     )
                 }
@@ -649,7 +654,7 @@ fun TodayScreen(
                 ) { idx, task ->
                     TimelineTaskRow(
                         task = task,
-                        categoryColor = resolveCategoryColor(task.category, categories),
+                        categoryColor = categoryColorMap[task.category.lowercase()] ?: Color(0xFFD4AF37),
                         isLastInGroup = idx == displayedDoneToday.lastIndex,
                         onToggleDone = { onToggleTaskDone(task.id) }
                     )
@@ -705,23 +710,33 @@ private fun TodayTaskRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     CategoryBadgePill(category = task.category, color = categoryColor)
-                    val meta = buildList {
-                        add(task.priority)
-                        task.followUpTarget?.let { add("Follow-up: $it") }
-                        if (task.status == "DONE") {
-                            add("Done ${formatTimeOnly(task.completedAtUtc ?: task.updatedAtUtc)}")
-                        } else {
-                            task.dueAtUtc?.let { add("Due ${formatShortTime(it)}") }
-                                ?: add("Added ${formatTimeOnly(task.createdAtUtc)}")
-                        }
-                    }.joinToString(" • ")
+                    val meta = remember(
+                        task.priority,
+                        task.followUpTarget,
+                        task.status,
+                        task.completedAtUtc,
+                        task.updatedAtUtc,
+                        task.dueAtUtc,
+                        task.createdAtUtc
+                    ) {
+                        buildList {
+                            add(task.priority)
+                            task.followUpTarget?.let { add("Follow-up: $it") }
+                            if (task.status == "DONE") {
+                                add("Done ${formatTimeOnly(task.completedAtUtc ?: task.updatedAtUtc)}")
+                            } else {
+                                task.dueAtUtc?.let { add("Due ${formatShortTime(it)}") }
+                                    ?: add("Added ${formatTimeOnly(task.createdAtUtc)}")
+                            }
+                        }.joinToString(" • ")
+                    }
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                val tags = task.parsedTags()
+                val tags = remember(task.tagsCsv) { task.parsedTags() }
                 if (tags.isNotEmpty()) {
                     TaskTagsStrip(tags = tags)
                 }
@@ -737,6 +752,10 @@ private fun TodayReminderCard(
     onSnooze: () -> Unit,
     onSkip: () -> Unit
 ) {
+    val subtitleText = remember(reminder.triggerAtUtc, reminder.state, reminder.recurrenceFreq) {
+        val recText = if (reminder.recurrenceFreq != "NONE") " • Repeats ${reminder.recurrenceFreq.lowercase()}" else ""
+        "${formatShortTime(reminder.triggerAtUtc)} • ${reminder.state}$recText"
+    }
     Card(
         colors = CardDefaults.cardColors(
             containerColor = if (reminder.state == "MISSED") {
@@ -763,9 +782,8 @@ private fun TodayReminderCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(reminder.title, style = MaterialTheme.typography.titleSmall)
-                    val recText = if (reminder.recurrenceFreq != "NONE") " • Repeats ${reminder.recurrenceFreq.lowercase()}" else ""
                     Text(
-                        text = "${formatShortTime(reminder.triggerAtUtc)} • ${reminder.state}$recText",
+                        text = subtitleText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

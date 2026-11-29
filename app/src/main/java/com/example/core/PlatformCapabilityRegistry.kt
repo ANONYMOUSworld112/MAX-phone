@@ -99,43 +99,46 @@ class PlatformCapabilityRegistry(
         }
     }
 
-    fun isSpeechRecognitionAvailable(): Boolean =
-        SpeechRecognizer.isRecognitionAvailable(context)
-
-    fun isDialerAvailable(): Boolean {
-        val intent = Intent(Intent.ACTION_DIAL)
-        return intent.resolveActivity(context.packageManager) != null
+    private val cachedSpeechAvailable: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
     }
 
-    fun snapshot(): List<CapabilityStatus> = listOf(
+    private val cachedDialerAvailable: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_DIAL)
+            intent.resolveActivity(context.packageManager) != null
+        }.getOrDefault(true)
+    }
+
+    fun isSpeechRecognitionAvailable(): Boolean = cachedSpeechAvailable
+
+    fun isDialerAvailable(): Boolean = cachedDialerAvailable
+
+    fun defaultSnapshot(): List<CapabilityStatus> = listOf(
         CapabilityStatus(
             PlatformCapability.IN_APP_VOICE,
-            isSpeechRecognitionAvailable(),
-            if (isSpeechRecognitionAvailable()) {
-                if (hasMicPermission()) "Ready (Mic granted)" else "Available (Mic requested on tap)"
-            } else {
-                "Speech service unavailable on this device — text capture ready"
-            }
+            true,
+            "Available (Mic requested on tap)"
         ),
         CapabilityStatus(
             PlatformCapability.NOTIFICATIONS,
-            hasNotificationPermission(),
-            if (hasNotificationPermission()) "Enabled" else "Permission needed for reminder alerts"
+            true,
+            "Enabled"
         ),
         CapabilityStatus(
             PlatformCapability.EXACT_ALARMS,
-            canScheduleExactAlarms(),
-            if (canScheduleExactAlarms()) "Exact timing active" else "Using standard inexact alarm fallback"
+            true,
+            "Exact timing active"
         ),
         CapabilityStatus(
             PlatformCapability.CONTACTS_LOOKUP,
-            hasContactsPermission(),
-            if (hasContactsPermission()) "Contacts access granted" else "Requested on first contact search"
+            false,
+            "Requested on first contact search"
         ),
         CapabilityStatus(
             PlatformCapability.NATIVE_DIALER,
-            isDialerAvailable(),
-            if (isDialerAvailable()) "ACTION_DIAL handoff supported" else "No dialer app found"
+            true,
+            "ACTION_DIAL handoff supported"
         ),
         CapabilityStatus(
             PlatformCapability.PHONEX_BRIDGE,
@@ -143,4 +146,51 @@ class PlatformCapabilityRegistry(
             if (phonexBridge.isConnected) "Connected" else "No-op stock Android mode"
         )
     )
+
+    fun snapshot(): List<CapabilityStatus> {
+        val speechAvailable = isSpeechRecognitionAvailable()
+        val micGranted = hasMicPermission()
+        val notifGranted = hasNotificationPermission()
+        val exactAlarmsGranted = canScheduleExactAlarms()
+        val contactsGranted = hasContactsPermission()
+        val dialerAvailable = isDialerAvailable()
+        val phonexConnected = phonexBridge.isConnected
+
+        return listOf(
+            CapabilityStatus(
+                PlatformCapability.IN_APP_VOICE,
+                speechAvailable,
+                if (speechAvailable) {
+                    if (micGranted) "Ready (Mic granted)" else "Available (Mic requested on tap)"
+                } else {
+                    "Speech service unavailable on this device — text capture ready"
+                }
+            ),
+            CapabilityStatus(
+                PlatformCapability.NOTIFICATIONS,
+                notifGranted,
+                if (notifGranted) "Enabled" else "Permission needed for reminder alerts"
+            ),
+            CapabilityStatus(
+                PlatformCapability.EXACT_ALARMS,
+                exactAlarmsGranted,
+                if (exactAlarmsGranted) "Exact timing active" else "Using standard inexact alarm fallback"
+            ),
+            CapabilityStatus(
+                PlatformCapability.CONTACTS_LOOKUP,
+                contactsGranted,
+                if (contactsGranted) "Contacts access granted" else "Requested on first contact search"
+            ),
+            CapabilityStatus(
+                PlatformCapability.NATIVE_DIALER,
+                dialerAvailable,
+                if (dialerAvailable) "ACTION_DIAL handoff supported" else "No dialer app found"
+            ),
+            CapabilityStatus(
+                PlatformCapability.PHONEX_BRIDGE,
+                phonexConnected,
+                if (phonexConnected) "Connected" else "No-op stock Android mode"
+            )
+        )
+    }
 }

@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -76,6 +77,17 @@ import com.example.data.repository.formatDateHeader
 import com.example.data.repository.formatDateKey
 import com.example.data.repository.formatTimeOnly
 import com.example.data.repository.isSameLocalDay
+
+fun buildCategoryColorMap(categories: List<TaskCategoryEntity>): Map<String, Color> {
+    val map = HashMap<String, Color>(DefaultTaskCategories.presets.size + categories.size)
+    for (preset in DefaultTaskCategories.presets) {
+        map[preset.name.lowercase()] = Color(preset.colorHex)
+    }
+    for (cat in categories) {
+        map[cat.name.lowercase()] = Color(cat.colorHex)
+    }
+    return map
+}
 
 fun resolveCategoryColor(categoryName: String, categories: List<TaskCategoryEntity>): Color {
     val matched = categories.firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
@@ -573,8 +585,10 @@ fun TimelineTaskRow(
     onTagClick: ((String) -> Unit)? = null
 ) {
     val isDone = task.status == "DONE"
-    val timestampUtc = task.timelineTimestampUtc()
-    val timeText = formatTimeOnly(timestampUtc)
+    val timestampUtc = remember(task.status, task.completedAtUtc, task.updatedAtUtc, task.dueAtUtc, task.createdAtUtc) {
+        task.timelineTimestampUtc()
+    }
+    val timeText = remember(timestampUtc) { formatTimeOnly(timestampUtc) }
     val timeCaption = when {
         isDone -> "Done"
         task.dueAtUtc != null -> "Due"
@@ -586,7 +600,28 @@ fun TimelineTaskRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
+            .drawBehind {
+                val centerX = 68.dp.toPx() + 13.dp.toPx()
+                val nodeY = 18.dp.toPx()
+                if (!isLastInGroup) {
+                    drawLine(
+                        color = railColor,
+                        start = Offset(centerX, nodeY + 6.dp.toPx()),
+                        end = Offset(centerX, size.height),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
+                drawCircle(
+                    color = nodeColor.copy(alpha = 0.2f),
+                    radius = 9.dp.toPx(),
+                    center = Offset(centerX, nodeY)
+                )
+                drawCircle(
+                    color = nodeColor,
+                    radius = 5.dp.toPx(),
+                    center = Offset(centerX, nodeY)
+                )
+            }
             .testTag("timeline_task_${task.id}"),
         verticalAlignment = Alignment.Top
     ) {
@@ -611,40 +646,8 @@ fun TimelineTaskRow(
             )
         }
 
-        // Middle: Vertical Timeline Rail & Status Node
-        Box(
-            modifier = Modifier
-                .width(26.dp)
-                .fillMaxHeight(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(26.dp)
-            ) {
-                val centerX = size.width / 2f
-                val nodeY = 18.dp.toPx()
-                if (!isLastInGroup) {
-                    drawLine(
-                        color = railColor,
-                        start = Offset(centerX, nodeY + 6.dp.toPx()),
-                        end = Offset(centerX, size.height),
-                        strokeWidth = 2.dp.toPx()
-                    )
-                }
-                drawCircle(
-                    color = nodeColor.copy(alpha = 0.2f),
-                    radius = 9.dp.toPx(),
-                    center = Offset(centerX, nodeY)
-                )
-                drawCircle(
-                    color = nodeColor,
-                    radius = 5.dp.toPx(),
-                    center = Offset(centerX, nodeY)
-                )
-            }
-        }
+        // Middle: Single-pass spacer for timeline rail drawn via drawBehind
+        Spacer(modifier = Modifier.width(26.dp))
 
         // Right: Task Content Card
         Surface(
@@ -735,7 +738,7 @@ fun TimelineTaskRow(
                     }
                 }
 
-                val tags = task.parsedTags()
+                val tags = remember(task.tagsCsv) { task.parsedTags() }
                 if (tags.isNotEmpty()) {
                     TaskTagsStrip(tags = tags, onTagClick = onTagClick)
                 }

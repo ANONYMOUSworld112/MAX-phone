@@ -94,6 +94,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.core.ExecutionUiStatus
+import com.example.core.PlatformCapability
 import com.example.data.remote.GoogleAuthHelper
 import com.example.ui.screens.CommandHomeScreen
 import com.example.ui.screens.OnboardingScreen
@@ -138,7 +139,7 @@ fun MaxApp(viewModel: MaxViewModel) {
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val executionStatus by viewModel.executionStatus.collectAsStateWithLifecycle()
-    val focusState by viewModel.focusState.collectAsStateWithLifecycle()
+    val focusAlert by viewModel.focusCompletionAlert.collectAsStateWithLifecycle()
     val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
@@ -561,6 +562,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val receipts by viewModel.receipts.collectAsStateWithLifecycle()
                                 val memories by viewModel.memories.collectAsStateWithLifecycle()
                                 val learningState by viewModel.learningState.collectAsStateWithLifecycle()
+                                val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
 
                                 CommandHomeScreen(
                                     liveState = liveState,
@@ -574,7 +576,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     learnedMemoryCount = memories.size,
                                     isLearningNow = learningState.isLearning,
                                     privateMode = preferences.privateMode,
-                                    isOnline = viewModel.capabilities.isOnline(),
+                                    isOnline = isOnline,
                                     onStartGeminiLive = {
                                         if (viewModel.capabilities.hasMicPermission()) {
                                             viewModel.startGeminiLive()
@@ -670,6 +672,13 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val reminders by viewModel.reminders.collectAsStateWithLifecycle()
                                 val breakdownDialog by viewModel.breakdownDialog.collectAsStateWithLifecycle()
 
+                                val notificationsEnabled = remember(capabilities) {
+                                    capabilities.firstOrNull { it.capability == PlatformCapability.NOTIFICATIONS }?.available ?: true
+                                }
+                                val exactAlarmsEnabled = remember(capabilities) {
+                                    capabilities.firstOrNull { it.capability == PlatformCapability.EXACT_ALARMS }?.available ?: true
+                                }
+
                                 TasksRemindersScreen(
                                     tasks = tasks,
                                     taskSteps = taskSteps,
@@ -680,8 +689,8 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     taskFilter = tasksSubFilter,
                                     reminders = reminders,
                                     breakdownDialog = breakdownDialog,
-                                    notificationsEnabled = viewModel.capabilities.hasNotificationPermission(),
-                                    exactAlarmsEnabled = viewModel.capabilities.canScheduleExactAlarms(),
+                                    notificationsEnabled = notificationsEnabled,
+                                    exactAlarmsEnabled = exactAlarmsEnabled,
                                     onSelectCategory = viewModel::selectTasksCategory,
                                     onSelectTag = viewModel::selectTasksTag,
                                     onSelectTaskFilter = viewModel::selectTasksSubFilter,
@@ -763,7 +772,11 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val imageStudioState by viewModel.imageStudioState.collectAsStateWithLifecycle()
                                 val shoppingItems by viewModel.shoppingItems.collectAsStateWithLifecycle()
                                 val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+                                val focusState by viewModel.focusState.collectAsStateWithLifecycle()
                                 val focusSessions by viewModel.focusSessions.collectAsStateWithLifecycle()
+                                val hasContactsPermission = remember(capabilities) {
+                                    capabilities.firstOrNull { it.capability == PlatformCapability.CONTACTS_LOOKUP }?.available ?: false
+                                }
 
                                 ToolsScreen(
                                     selectedTab = selectedToolsTab,
@@ -774,7 +787,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     expenses = expenses,
                                     focusState = focusState,
                                     focusSessions = focusSessions,
-                                    hasContactsPermission = viewModel.capabilities.hasContactsPermission(),
+                                    hasContactsPermission = hasContactsPermission,
                                     onAskGoogleSearch = viewModel::askGoogleSearch,
                                     onClearWebSearch = viewModel::clearWebSearch,
                                     onSetImageMode = viewModel::setImageStudioMode,
@@ -877,8 +890,8 @@ fun MaxApp(viewModel: MaxViewModel) {
         }
 
         // Global Pomodoro Focus Completion Alert Dialog (visible from any tab)
-        val focusAlert = focusState.completionAlert
-        if (focusAlert != null) {
+        val activeFocusAlert = focusAlert
+        if (activeFocusAlert != null) {
             AlertDialog(
                 onDismissRequest = viewModel::dismissFocusCompletionAlert,
                 icon = {
@@ -890,22 +903,22 @@ fun MaxApp(viewModel: MaxViewModel) {
                 },
                 title = {
                     Text(
-                        if (focusAlert.completedPhase == PomodoroPhase.FOCUS) {
-                            "Pomodoro Complete! (${focusAlert.completedPomodorosInCycle}/4)"
+                        if (activeFocusAlert.completedPhase == PomodoroPhase.FOCUS) {
+                            "Pomodoro Complete! (${activeFocusAlert.completedPomodorosInCycle}/4)"
                         } else {
-                            "${focusAlert.completedPhase.displayName} Complete!"
+                            "${activeFocusAlert.completedPhase.displayName} Complete!"
                         }
                     )
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "\"${focusAlert.label}\" (${focusAlert.completedMinutes} min) has been logged to your Focus & Action History.",
+                            text = "\"${activeFocusAlert.label}\" (${activeFocusAlert.completedMinutes} min) has been logged to your Focus & Action History.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            text = if (focusAlert.completedPhase == PomodoroPhase.FOCUS) {
-                                "Recommended next step: Take a ${focusAlert.nextRecommendedPhase.defaultMinutes}-minute ${focusAlert.nextRecommendedPhase.displayName.lowercase()}."
+                            text = if (activeFocusAlert.completedPhase == PomodoroPhase.FOCUS) {
+                                "Recommended next step: Take a ${activeFocusAlert.nextRecommendedPhase.defaultMinutes}-minute ${activeFocusAlert.nextRecommendedPhase.displayName.lowercase()}."
                             } else {
                                 "Ready to start your next 25-minute Pomodoro focus cycle?"
                             },
@@ -919,7 +932,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                         onClick = viewModel::startNextPomodoroPhaseFromAlert,
                         modifier = Modifier.testTag("pomodoro_alert_start_next_button")
                     ) {
-                        Text("Start ${focusAlert.nextRecommendedPhase.shortLabel}")
+                        Text("Start ${activeFocusAlert.nextRecommendedPhase.shortLabel}")
                     }
                 },
                 dismissButton = {

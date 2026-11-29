@@ -48,6 +48,9 @@ class SpeechAndTtsController(private val context: Context) {
     private var tts: TextToSpeech? = null
     @Volatile
     private var ttsReady = false
+    @Volatile
+    private var ttsInitializing = false
+    private var pendingSpeakRequest: Pair<String, String>? = null
 
     private val listenGeneration = AtomicLong(0L)
     private var activeUtteranceId: String? = null
@@ -79,42 +82,74 @@ class SpeechAndTtsController(private val context: Context) {
         return (System.currentTimeMillis() - endedAt).coerceAtLeast(0L)
     }
 
-    init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            ttsReady = (status == TextToSpeech.SUCCESS)
-            if (ttsReady) {
-                runCatching {
-                    tts?.setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
+    /**
+     * Lazily initializes TextToSpeech only when spoken feedback or Live voice output is actually needed,
+     * keeping application startup and initial Compose frame rendering completely free of TTS binding overhead.
+     */
+    fun ensureTtsInitialized() {
+        if (tts != null || ttsInitializing) return
+        ttsInitializing = true
+        runOnMain {
+            if (tts != null) {
+                ttsInitializing = false
+                return@runOnMain
+            }
+            val created = runCatching {
+                TextToSpeech(context.applicationContext) { status ->
+                    ttsInitializing = false
+                    ttsReady = (status == TextToSpeech.SUCCESS)
+                    if (ttsReady) {
+                        runCatching {
+                            tts?.setAudioAttributes(
+                                android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                        }
+                        runCatching {
+                            val res = tts?.setLanguage(Locale.forLanguageTag("en-IN"))
+                            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                                tts?.language = Locale.US
+                            }
+                        }
+                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {
+                                _speechState.value = _speechState.value.copy(isSpeaking = true)
+                            }
+
+                            override fun onDone(utteranceId: String?) {
+                                completeUtterance(utteranceId)
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                completeUtterance(utteranceId)
+                            }
+
+                            override fun onError(utteranceId: String?, errorCode: Int) {
+                                completeUtterance(utteranceId)
+                            }
+                        })
+                        val pending = pendingSpeakRequest
+                        pendingSpeakRequest = null
+                        if (pending != null && activeUtteranceId == pending.second && !activeUtteranceFired.get()) {
+                            val res = runCatching {
+                                tts?.speak(pending.first, TextToSpeech.QUEUE_FLUSH, null, pending.second)
+                            }.getOrDefault(TextToSpeech.ERROR)
+                            if (res != TextToSpeech.SUCCESS) {
+                                completeUtterance(pending.second)
+                            }
+                        }
+                    } else {
+                        pendingSpeakRequest = null
+                    }
                 }
-                runCatching {
-                    val res = tts?.setLanguage(Locale.forLanguageTag("en-IN"))
-                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        tts?.language = Locale.US
-                    }
-                }
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        _speechState.value = _speechState.value.copy(isSpeaking = true)
-                    }
-
-                    override fun onDone(utteranceId: String?) {
-                        completeUtterance(utteranceId)
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        completeUtterance(utteranceId)
-                    }
-
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        completeUtterance(utteranceId)
-                    }
-                })
+            }.getOrNull()
+            if (created == null) {
+                ttsInitializing = false
+            } else {
+                tts = created
             }
         }
     }
@@ -336,7 +371,12 @@ class SpeechAndTtsController(private val context: Context) {
         val initialWatchdogMs = (wordCount * 620L + 4_500L).coerceIn(5_000L, 45_000L)
         val hardCapMs = 65_000L
 
+        if (!ttsReady || tts == null) {
+            ensureTtsInitialized()
+        }
+
         if (ttsReady && tts != null) {
+            pendingSpeakRequest = null
             _speechState.value = _speechState.value.copy(isSpeaking = true, spokenText = clean)
             val res = runCatching {
                 tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
@@ -361,10 +401,22 @@ class SpeechAndTtsController(private val context: Context) {
                 mainHandler.postDelayed(watchdog, initialWatchdogMs)
             }
         } else {
-            // Even if device TTS is unavailable, briefly display spoken text and advance so Live mode never hangs.
+            // Queue the utterance for immediate playback if TTS finishes binding, while keeping a fallback watchdog
+            // so Live mode never hangs even on devices/emulators without a TTS engine.
+            pendingSpeakRequest = clean to utteranceId
             _speechState.value = _speechState.value.copy(isSpeaking = true, spokenText = clean)
-            val fallbackDelay = (wordCount * 160L + 1_000L).coerceIn(1_200L, 4_500L)
-            val watchdog = Runnable { completeUtterance(utteranceId) }
+            val fallbackDelay = if (ttsInitializing) initialWatchdogMs else (wordCount * 160L + 1_000L).coerceIn(1_200L, 4_500L)
+            lateinit var watchdog: Runnable
+            watchdog = Runnable {
+                if (activeUtteranceId != utteranceId || activeUtteranceFired.get()) return@Runnable
+                val stillSpeaking = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (stillSpeaking && elapsed < hardCapMs) {
+                    mainHandler.postDelayed(watchdog, 1_500L)
+                } else {
+                    completeUtterance(utteranceId)
+                }
+            }
             ttsWatchdogRunnable = watchdog
             mainHandler.postDelayed(watchdog, fallbackDelay)
         }
@@ -376,6 +428,7 @@ class SpeechAndTtsController(private val context: Context) {
         }
         if (!activeUtteranceFired.compareAndSet(false, true)) return
         cancelTtsWatchdog()
+        pendingSpeakRequest = null
         lastTtsFinishedAtUtc = System.currentTimeMillis()
         val callback = activeUtteranceCallback
         activeUtteranceCallback = null
@@ -392,6 +445,7 @@ class SpeechAndTtsController(private val context: Context) {
     fun stopSpeaking() {
         val wasSpeaking = isTtsAudioStillActive()
         cancelTtsWatchdog()
+        pendingSpeakRequest = null
         activeUtteranceId = null
         activeUtteranceCallback = null
         activeUtteranceFired.set(true)
