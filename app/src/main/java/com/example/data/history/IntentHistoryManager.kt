@@ -125,9 +125,12 @@ data class CloudIntentSummaryDto(
  */
 class IntentHistoryManager(
     private val context: Context,
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.applicationContext.getString(R.string.firestore_database_id)
-    )
+    private val db: FirebaseFirestore = run {
+        runCatching { com.google.firebase.FirebaseApp.initializeApp(context.applicationContext) }
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    }
 ) {
     private val appContext = context.applicationContext
 
@@ -136,7 +139,8 @@ class IntentHistoryManager(
         return stringPreferencesKey("intent_history_json_$safeScope")
     }
 
-    private fun activeUid(): String? = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+    private fun activeUid(): String? =
+        runCatching { Firebase.auth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun requireUserId(): String {
         val uid = activeUid()

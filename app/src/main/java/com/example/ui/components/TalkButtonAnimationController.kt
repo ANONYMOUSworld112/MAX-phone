@@ -47,11 +47,14 @@ fun resolveTalkButtonState(
 ): TalkButtonState {
     val isConnecting = liveState.connectionState == GeminiLiveConnectionState.CONNECTING
     val isLive = liveState.connectionState == GeminiLiveConnectionState.LIVE
-    val isCommandProcessing = commandStage is CommandStage.Processing
+    val isCommandProcessing = commandStage is CommandStage.Processing ||
+        commandStage is CommandStage.Executing ||
+        (isLive && (liveState.voicePhase == VoiceInteractionPhase.PROCESSING || liveState.isProcessing))
     val isSpeakingOutput = (isLive && liveState.voicePhase == VoiceInteractionPhase.SPEAKING) ||
         speechState.isSpeaking
     val isListeningInput = (isLive && liveState.voicePhase == VoiceInteractionPhase.LISTENING) ||
-        speechState.isListening
+        speechState.isListening ||
+        commandStage is CommandStage.Listening
 
     return when {
         isConnecting || isCommandProcessing || isSpeakingOutput -> TalkButtonState.PROCESSING

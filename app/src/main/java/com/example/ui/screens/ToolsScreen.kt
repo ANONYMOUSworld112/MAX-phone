@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -159,7 +161,9 @@ fun ToolsScreen(
     onCompleteFocusEarly: () -> Unit = {},
     onRequestContactsPermission: () -> Unit,
     onSearchContacts: (String) -> List<ContactCandidate>,
-    onDialCandidate: (ContactCandidate) -> Unit
+    onDialCandidate: (ContactCandidate) -> Unit,
+    activeAiEngineLabel: String = "FIREBASE AI",
+    onOpenSettings: () -> Unit = {}
 ) {
     var showAddShopping by remember { mutableStateOf(false) }
     var showAddExpense by remember { mutableStateOf(false) }
@@ -225,11 +229,15 @@ fun ToolsScreen(
             when (selectedTab) {
                 0 -> GoogleSearchSubTab(
                     state = webSearchState,
+                    activeAiEngineLabel = activeAiEngineLabel,
+                    onOpenSettings = onOpenSettings,
                     onSearch = onAskGoogleSearch,
                     onClear = onClearWebSearch
                 )
                 1 -> ImageStudioSubTab(
                     state = imageStudioState,
+                    activeAiEngineLabel = activeAiEngineLabel,
+                    onOpenSettings = onOpenSettings,
                     onSetMode = onSetImageMode,
                     onUpdatePrompt = onUpdateImagePrompt,
                     onPickImage = onPickImageForEdit,
@@ -293,6 +301,8 @@ fun ToolsScreen(
 @Composable
 private fun GoogleSearchSubTab(
     state: WebSearchUiState,
+    activeAiEngineLabel: String,
+    onOpenSettings: () -> Unit,
     onSearch: (String) -> Unit,
     onClear: () -> Unit
 ) {
@@ -300,7 +310,9 @@ private fun GoogleSearchSubTab(
     var query by remember { mutableStateOf("") }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -315,16 +327,51 @@ private fun GoogleSearchSubTab(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.TravelExplore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text("Google Search Grounding", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Real-time verified answers with web citations",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.TravelExplore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("Google Search Grounding", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Real-time verified answers with web citations",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenSettings,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("tools_search_engine_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Key,
+                                    contentDescription = "Configure AI engine or API key",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = activeAiEngineLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 
@@ -334,7 +381,8 @@ private fun GoogleSearchSubTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("web_search_input"),
-                        placeholder = { Text("Ask about live news, prices, weather, facts...") },
+                        label = { Text("Ask Google Search") },
+                        placeholder = { Text("Live news, prices, weather, facts...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
                             if (query.isNotBlank()) {
@@ -482,7 +530,7 @@ private fun GoogleSearchSubTab(
                                     res.sources.forEachIndexed { idx, src ->
                                         Surface(
                                             onClick = {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(src.uri)).apply {
+                                                val intent = Intent(Intent.ACTION_VIEW, src.uri.toUri()).apply {
                                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                 }
                                                 runCatching { context.startActivity(intent) }
@@ -530,6 +578,8 @@ private fun GoogleSearchSubTab(
 @Composable
 private fun ImageStudioSubTab(
     state: ImageStudioUiState,
+    activeAiEngineLabel: String,
+    onOpenSettings: () -> Unit,
     onSetMode: (String) -> Unit,
     onUpdatePrompt: (String) -> Unit,
     onPickImage: () -> Unit,
@@ -538,7 +588,9 @@ private fun ImageStudioSubTab(
     onRun: () -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -553,16 +605,51 @@ private fun ImageStudioSubTab(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text("AI Image Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Create original images or edit photos with Gemini",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("AI Image Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Create or edit images with Firebase AI or your API key",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenSettings,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("tools_studio_engine_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Key,
+                                    contentDescription = "Configure AI engine or API key",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = activeAiEngineLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 

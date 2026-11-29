@@ -216,6 +216,9 @@ interface FocusDao {
     @Query("SELECT * FROM focus_sessions ORDER BY endedAtUtc DESC LIMIT 30")
     fun observeSessions(): Flow<List<FocusSessionEntity>>
 
+    @Query("SELECT * FROM focus_sessions ORDER BY endedAtUtc DESC")
+    suspend fun getAllSessions(): List<FocusSessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(session: FocusSessionEntity)
 

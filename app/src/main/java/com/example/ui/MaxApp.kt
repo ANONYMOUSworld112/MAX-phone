@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -172,11 +174,14 @@ fun MaxApp(viewModel: MaxViewModel) {
     val selectedVaultTab by viewModel.selectedVaultTab.collectAsStateWithLifecycle()
     val selectedToolsTab by viewModel.selectedToolsTab.collectAsStateWithLifecycle()
     val activityMonitor by viewModel.activityMonitorState.collectAsStateWithLifecycle()
+    val apiKeyTestState by viewModel.apiKeyTestState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showSettingsOverlay by remember { mutableStateOf(false) }
     var isSigningIn by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
+    var pendingMicAction by remember { mutableStateOf("LIVE") }
+    val activeAiEngineLabel = if (preferences.useCustomApiKey && preferences.customApiKeyConfigured) "API KEY" else "FIREBASE AI"
 
     // Silent auto sign-in & persisted Firebase Auth session restore on startup
     LaunchedEffect(Unit) {
@@ -191,9 +196,9 @@ fun MaxApp(viewModel: MaxViewModel) {
         )
     }
 
-    // If a persisted Firebase Auth session is already active, skip onboarding automatically
-    LaunchedEffect(authState.isSignedIn, preferences.onboardingComplete) {
-        if (authState.isSignedIn && !preferences.onboardingComplete) {
+    // If a persisted Firebase Auth session is already active AND profile setup was already done, skip onboarding
+    LaunchedEffect(authState.isSignedIn, preferences.onboardingComplete, preferences.profileSetupCompleted) {
+        if (authState.isSignedIn && !preferences.onboardingComplete && preferences.profileSetupCompleted) {
             viewModel.completeOnboarding(aiConsent = true)
         }
     }
@@ -204,7 +209,11 @@ fun MaxApp(viewModel: MaxViewModel) {
     ) { granted ->
         viewModel.refreshCapabilities()
         if (granted) {
-            viewModel.startGeminiLive()
+            if (pendingMicAction == "VOICE_COMMAND") {
+                viewModel.startVoiceCapture()
+            } else {
+                viewModel.startGeminiLive()
+            }
         } else {
             scope.launch {
                 snackbarHostState.showSnackbar("Microphone permission denied. You can still type commands anytime.")
@@ -284,6 +293,9 @@ fun MaxApp(viewModel: MaxViewModel) {
             OnboardingScreen(
                 isSigningIn = isSigningIn,
                 authErrorMessage = authErrorMessage,
+                onSaveProfile = { name, role, style, responseStyle, goal ->
+                    viewModel.saveUserProfile(name, role, style, responseStyle, goal)
+                },
                 onContinueGoogle = { aiConsent ->
                     triggerGoogleSignIn {
                         viewModel.completeOnboarding(aiConsent)
@@ -317,6 +329,9 @@ fun MaxApp(viewModel: MaxViewModel) {
                 onSetPrivateMode = viewModel::setPrivateMode,
                 onSetTtsFeedback = viewModel::setTtsFeedback,
                 onSetQuietHours = viewModel::setQuietHours,
+                onSetDailyDigestEnabled = viewModel::setDailyDigestEnabled,
+                onSetDailyDigestTime = viewModel::setDailyDigestTime,
+                onSendDailyDigestNow = viewModel::sendDailyDigestNow,
                 onSetTheme = viewModel::setThemePreference,
                 onOpenAppSettings = { openAppDetailsSettings(context) },
                 onExportJson = {
@@ -325,7 +340,14 @@ fun MaxApp(viewModel: MaxViewModel) {
                     }
                 },
                 onWipeAllData = viewModel::wipeAllLocalData,
-                onUndoOperation = viewModel::undoOperation
+                onUndoOperation = viewModel::undoOperation,
+                apiKeyTestState = apiKeyTestState,
+                onSaveAndTestApiKey = { key, model -> viewModel.saveAndTestCustomApiKey(key, model, true) },
+                onSetUseCustomApiKey = viewModel::setUseCustomApiKey,
+                onSetCustomGeminiModel = viewModel::setCustomGeminiModel,
+                onClearCustomApiKey = viewModel::clearCustomApiKey,
+                onSetLiveHandsFreeBargeIn = viewModel::setLiveHandsFreeBargeIn,
+                onSaveUserProfile = viewModel::saveUserProfile
             )
             return@MaxTheme
         }
@@ -350,13 +372,18 @@ fun MaxApp(viewModel: MaxViewModel) {
             }
         }
 
-        // Listen for tool-triggered navigation (e.g. "Daily overview", "Search vault", "Start focus")
+        // Listen for tool-triggered navigation (e.g. "Daily overview", "Search vault", "Start focus", "Settings")
         LaunchedEffect(Unit) {
             viewModel.navigationRequests.collect { targetRoute ->
-                navController.navigate(targetRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
+                if (targetRoute == ROUTE_SETTINGS) {
+                    viewModel.refreshCapabilities()
+                    showSettingsOverlay = true
+                } else {
+                    navController.navigate(targetRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             }
         }
@@ -513,7 +540,8 @@ fun MaxApp(viewModel: MaxViewModel) {
                         }
                     },
                     bottomBar = {
-                        if (!useRail) {
+                        val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                        if (!useRail && !isKeyboardOpen) {
                             Column {
                                 HorizontalDivider(
                                     thickness = 0.5.dp,
@@ -573,6 +601,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                         if (viewModel.capabilities.hasMicPermission()) {
                                             viewModel.startGeminiLive()
                                         } else {
+                                            pendingMicAction = "LIVE"
                                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     },
@@ -580,11 +609,12 @@ fun MaxApp(viewModel: MaxViewModel) {
                                         if (viewModel.capabilities.hasMicPermission()) {
                                             viewModel.togglePauseGeminiLive()
                                         } else {
+                                            pendingMicAction = "LIVE"
                                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     },
                                     onStopGeminiLive = viewModel::stopGeminiLive,
-                                    onSwitchToListening = viewModel::switchLiveToListening,
+                                    onSwitchToListening = viewModel::interruptGeminiLive,
                                     onSpeakBriefing = viewModel::speakActivityBriefing,
                                     onSelectLiveVoice = viewModel::selectLiveVoice,
                                     onToggleMonitoring = viewModel::toggleActivityMonitoring,
@@ -607,7 +637,17 @@ fun MaxApp(viewModel: MaxViewModel) {
                                         viewModel.refreshCapabilities()
                                         showSettingsOverlay = true
                                     },
-                                    onOpenManualTasks = { navigateToTab(ROUTE_TASKS) }
+                                    onOpenManualTasks = { navigateToTab(ROUTE_TASKS) },
+                                    activeAiEngineLabel = activeAiEngineLabel,
+                                    onStartVoiceCommand = {
+                                        if (viewModel.capabilities.hasMicPermission()) {
+                                            viewModel.startVoiceCapture()
+                                        } else {
+                                            pendingMicAction = "VOICE_COMMAND"
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    },
+                                    onCancelVoiceCommand = viewModel::cancelVoiceCapture
                                 )
                             }
 
@@ -617,12 +657,17 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     categories = taskCategories,
                                     selectedCategory = todayCategoryFilter,
                                     reminders = reminders,
+                                    expenses = expenses,
+                                    preferences = preferences,
                                     activityMonitor = activityMonitor,
                                     onSelectCategory = viewModel::selectTodayCategory,
                                     onToggleTaskDone = viewModel::toggleTaskDone,
                                     onMarkReminderDone = viewModel::markReminderDone,
                                     onSnoozeReminder = { viewModel.snoozeReminder(it, 15) },
                                     onSkipReminder = viewModel::skipReminder,
+                                    onSetDailyDigestEnabled = viewModel::setDailyDigestEnabled,
+                                    onSetDailyDigestTime = viewModel::setDailyDigestTime,
+                                    onSendDailyDigestNow = viewModel::sendDailyDigestNow,
                                     onNavigateToCommand = { navigateToTab(ROUTE_COMMAND) },
                                     onNavigateToTasks = { navigateToTab(ROUTE_TASKS) },
                                     onNavigateToHistory = { viewModel.openTasksTimelineHistory(todayCategoryFilter) }
@@ -745,7 +790,12 @@ fun MaxApp(viewModel: MaxViewModel) {
                                         contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                                     },
                                     onSearchContacts = { q -> viewModel.contactsAdapter.searchContacts(q) },
-                                    onDialCandidate = viewModel::dialCandidate
+                                    onDialCandidate = viewModel::dialCandidate,
+                                    activeAiEngineLabel = activeAiEngineLabel,
+                                    onOpenSettings = {
+                                        viewModel.refreshCapabilities()
+                                        showSettingsOverlay = true
+                                    }
                                 )
                             }
                         }

@@ -2,51 +2,52 @@ package com.example.data.remote
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.annotation.RequiresPermission
+import com.example.core.MaxResult
 import com.example.core.UserSessionContext
 import com.example.data.history.IntentHistoryManager
 import com.example.data.history.IntentSummary
 import com.example.data.local.ConversationTurnEntity
 import com.example.data.local.UserMemoryEntity
 import com.example.data.local.VocabularyEntity
+import com.example.platform.SpeechAndTtsController
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.AudioTranscriptionConfig
-import com.google.firebase.ai.type.FunctionCallPart
-import com.google.firebase.ai.type.FunctionDeclaration
-import com.google.firebase.ai.type.FunctionResponsePart
-import com.google.firebase.ai.type.LiveSession
-import com.google.firebase.ai.type.PublicPreviewAPI
-import com.google.firebase.ai.type.ResponseModality
-import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.SpeechConfig
-import com.google.firebase.ai.type.Tool
-import com.google.firebase.ai.type.Voice
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.liveGenerationConfig
+import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
-
-import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicLong
 
 private const val LIVE_TAG = "GeminiLiveController"
-private const val LIVE_MODEL_NAME = "gemini-3.8-live"
 
 enum class GeminiLiveConnectionState {
     IDLE,
@@ -60,6 +61,7 @@ enum class VoiceInteractionPhase {
     IDLE,
     CONNECTING,
     LISTENING,
+    PROCESSING,
     SPEAKING,
     PAUSED,
     ERROR
@@ -80,6 +82,10 @@ data class GeminiLiveUiState(
     val voicePhase: VoiceInteractionPhase = VoiceInteractionPhase.IDLE,
     val selectedVoice: String = "AOEDE",
     val isModelSpeaking: Boolean = false,
+    val isProcessing: Boolean = false,
+    val isInterrupted: Boolean = false,
+    val activeBackendLabel: String = "FIREBASE AI",
+    val statusHint: String = "",
     val sessionStartedAtUtc: Long = 0L,
     val transcripts: List<LiveTranscriptItem> = emptyList(),
     val liveInputDraft: String = "",
@@ -87,15 +93,37 @@ data class GeminiLiveUiState(
     val errorMessage: String? = null
 )
 
+data class LiveToolInvocation(
+    val name: String,
+    val args: Map<String, String>
+)
+
+data class ParsedLiveReply(
+    val spokenReply: String,
+    val actions: List<LiveToolInvocation>
+)
+
 /**
- * Real-time bidirectional voice assistant powered by Firebase AI Logic Gemini Live API
- * (`gemini-3.8-live`).
- * Supports native audio streaming, natural interruptions (barge-in), live input/output
- * transcription, adaptive self-learning memory context, and real tool execution.
+ * Concurrent, interruptible full-duplex conversational voice controller for MAX Go Live.
+ *
+ * Key guarantees:
+ * - Uses supported `gemini-3.8-flash` (or user's Personal Gemini API Key via [AiBackendConfig])
+ *   so Go Live works reliably with or without Google Login.
+ * - Executes tool calls concurrently on `Dispatchers.IO` (never `runBlocking`).
+ * - Supports true barge-in interruption (hands-free via AudioRecord VAD + instant tap):
+ *   speaking mid-response cancels TTS & in-flight work, records interrupted context into
+ *   session history, listens immediately, and responds by combining past messages with the
+ *   current input.
+ * - Exposes ALL app functions via voice actions.
+ * - Never gets stuck in CONNECTING, LISTENING, PROCESSING, or SPEAKING thanks to generation
+ *   tokens, speech-error auto-recovery, and TTS completion watchdogs.
  */
-@OptIn(PublicPreviewAPI::class)
 class GeminiLiveController(
     private val scope: CoroutineScope,
+    private val speechController: SpeechAndTtsController,
+    private val getAiBackendConfig: () -> AiBackendConfig = { AiBackendConfig() },
+    private val getActiveAppStateSnapshot: () -> String = { "" },
+    private val getHandsFreeBargeInEnabled: () -> Boolean = { true },
     private val onToolCall: suspend (name: String, args: Map<String, String>) -> Pair<String, String?>,
     private val onTurnPersisted: (sessionId: String, speaker: LiveSpeaker, text: String) -> Unit = { _, _, _ -> },
     private val onSessionEnded: (sessionId: String, capturedTurnCount: Int) -> Unit = { _, _ -> }
@@ -103,13 +131,20 @@ class GeminiLiveController(
     private val _uiState = MutableStateFlow(GeminiLiveUiState())
     val uiState: StateFlow<GeminiLiveUiState> = _uiState.asStateFlow()
 
-    private var activeSession: LiveSession? = null
-    private var conversationJob: Job? = null
-    private var speakingDecayJob: Job? = null
+    private val turnGeneration = AtomicLong(0L)
+    private var activeTurnJob: Job? = null
+    private var relistenJob: Job? = null
+
     private var activeSessionId: String = UUID.randomUUID().toString()
-    private var pendingSpeaker: LiveSpeaker? = null
-    private var pendingText: String = ""
     private var sessionTurnCount: Int = 0
+    private var currentSystemInstruction: String = ""
+    private var currentTimezoneId: String = TimeZone.getDefault().id
+    private val sessionHistory = mutableListOf<Pair<String, String>>() // ("user"|"model", text)
+    private var consecutiveErrorCount = 0
+    @Volatile
+    private var lastSpokenReplyText: String = ""
+    @Volatile
+    private var lastSpokenFinishedAtUtc: Long = 0L
 
     fun selectVoice(voiceName: String) {
         if (_uiState.value.connectionState == GeminiLiveConnectionState.IDLE ||
@@ -117,114 +152,6 @@ class GeminiLiveController(
         ) {
             _uiState.value = _uiState.value.copy(selectedVoice = voiceName)
         }
-    }
-
-    private fun buildLiveTools(): List<Tool> {
-        val createTask = FunctionDeclaration(
-            name = "create_task",
-            description = "Create a personal task in MAX's local database with optional category and tags.",
-            parameters = mapOf(
-                "title" to Schema.string("Short clear title of the task"),
-                "priority" to Schema.enumeration(listOf("LOW", "NORMAL", "HIGH", "URGENT"), "Priority level"),
-                "category" to Schema.string("Category like Work, Personal, Study, Health, Finance, Errands, or General"),
-                "tags" to Schema.string("Optional comma-separated tags like urgent, deep-work, call", nullable = true),
-                "followUpTarget" to Schema.string("Person to follow up with if mentioned", nullable = true)
-            ),
-            optionalParameters = listOf("priority", "category", "tags", "followUpTarget")
-        )
-        val createReminder = FunctionDeclaration(
-            name = "create_reminder",
-            description = "Schedule a timed reminder alarm in MAX.",
-            parameters = mapOf(
-                "title" to Schema.string("Reminder title"),
-                "minutesFromNow" to Schema.integer("Minutes from now until the reminder should fire (default 60)"),
-                "recurrenceFreq" to Schema.enumeration(listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"), "Optional recurrence")
-            ),
-            optionalParameters = listOf("recurrenceFreq")
-        )
-        val addShoppingItem = FunctionDeclaration(
-            name = "add_shopping_item",
-            description = "Add an item to the user's shopping list.",
-            parameters = mapOf(
-                "name" to Schema.string("Item name, e.g. Milk or Bread"),
-                "quantity" to Schema.string("Quantity, e.g. 1L or 2 packs")
-            ),
-            optionalParameters = listOf("quantity")
-        )
-        val logExpense = FunctionDeclaration(
-            name = "log_expense",
-            description = "Log an expense in Indian Rupees (INR).",
-            parameters = mapOf(
-                "amountInr" to Schema.double("Numeric amount spent in INR rupees"),
-                "category" to Schema.string("Category like Food, Travel, Bills, Study, Other"),
-                "merchant" to Schema.string("Merchant or description")
-            ),
-            optionalParameters = listOf("category", "merchant")
-        )
-        val logIdea = FunctionDeclaration(
-            name = "log_idea",
-            description = "Log a product or personal idea into the Ideas Backlog.",
-            parameters = mapOf(
-                "title" to Schema.string("Idea title"),
-                "description" to Schema.string("Short idea details")
-            ),
-            optionalParameters = listOf("description")
-        )
-        val saveNote = FunctionDeclaration(
-            name = "save_note",
-            description = "Save a searchable note into MAX's Memory Vault.",
-            parameters = mapOf(
-                "title" to Schema.string("Note title"),
-                "body" to Schema.string("Note content")
-            )
-        )
-        val getDailySummary = FunctionDeclaration(
-            name = "get_daily_summary",
-            description = "Read a quick summary of the user's open tasks, upcoming reminders, and total expenses.",
-            parameters = emptyMap()
-        )
-        val rememberAboutUser = FunctionDeclaration(
-            name = "remember_about_user",
-            description = "Save a durable personal preference, habit, goal, communication style, or personal context fact about the user so MAX improves in future conversations.",
-            parameters = mapOf(
-                "category" to Schema.enumeration(listOf("PREFERENCE", "HABIT", "GOAL", "STYLE", "CONTEXT"), "Insight category"),
-                "fact" to Schema.string("Clear, concise fact to remember about the user"),
-                "evidence" to Schema.string("Brief context from what the user said")
-            ),
-            optionalParameters = listOf("evidence")
-        )
-        val webSearch = FunctionDeclaration(
-            name = "web_search",
-            description = "Search Google for up-to-date real-world facts, news, weather, scores, prices, or current events.",
-            parameters = mapOf(
-                "query" to Schema.string("Search query to look up with Google Search")
-            )
-        )
-        val startFocusSession = FunctionDeclaration(
-            name = "start_focus_session",
-            description = "Start a Pomodoro focus timer session (default 25 minutes) and log it in history upon completion.",
-            parameters = mapOf(
-                "label" to Schema.string("Short label for the focus session, e.g. Deep Focus or DBMS Study"),
-                "durationMinutes" to Schema.integer("Duration in minutes (default 25 for a standard Pomodoro)")
-            ),
-            optionalParameters = listOf("label", "durationMinutes")
-        )
-        return listOf(
-            Tool.functionDeclarations(
-                listOf(
-                    createTask,
-                    createReminder,
-                    addShoppingItem,
-                    logExpense,
-                    logIdea,
-                    saveNote,
-                    getDailySummary,
-                    rememberAboutUser,
-                    webSearch,
-                    startFocusSession
-                )
-            )
-        )
     }
 
     @SuppressLint("MissingPermission")
@@ -235,7 +162,8 @@ class GeminiLiveController(
         memories: List<UserMemoryEntity> = emptyList(),
         recentTurns: List<ConversationTurnEntity> = emptyList(),
         recentIntentSummaries: List<IntentSummary> = emptyList(),
-        timezoneId: String = TimeZone.getDefault().id
+        timezoneId: String = TimeZone.getDefault().id,
+        userProfilePrompt: String = ""
     ) {
         if (_uiState.value.connectionState == GeminiLiveConnectionState.CONNECTING ||
             _uiState.value.connectionState == GeminiLiveConnectionState.LIVE
@@ -243,182 +171,124 @@ class GeminiLiveController(
             return
         }
 
-        conversationJob?.cancel()
-        speakingDecayJob?.cancel()
+        cancelInFlightWork()
         activeSessionId = UUID.randomUUID().toString()
-        pendingSpeaker = null
-        pendingText = ""
         sessionTurnCount = 0
+        consecutiveErrorCount = 0
+        lastSpokenReplyText = ""
+        lastSpokenFinishedAtUtc = 0L
+        currentTimezoneId = timezoneId
+        sessionHistory.clear()
+
+        // Seed multi-turn context from the most recent persisted conversation turns
+        recentTurns.take(8).reversed().forEach { turn ->
+            val role = if (turn.speaker.equals("USER", ignoreCase = true)) "user" else "model"
+            if (turn.text.isNotBlank()) {
+                sessionHistory.add(role to turn.text.take(260))
+            }
+        }
+
+        val backend = getAiBackendConfig()
+        currentSystemInstruction = buildLiveSystemInstruction(
+            userSession = userSession,
+            vocabulary = vocabulary,
+            memories = memories,
+            recentIntentSummaries = recentIntentSummaries,
+            timezoneId = timezoneId,
+            userProfilePrompt = userProfilePrompt
+        )
 
         _uiState.value = _uiState.value.copy(
-            connectionState = GeminiLiveConnectionState.CONNECTING,
-            voicePhase = VoiceInteractionPhase.CONNECTING,
+            connectionState = GeminiLiveConnectionState.LIVE,
+            voicePhase = VoiceInteractionPhase.LISTENING,
+            isModelSpeaking = false,
+            isProcessing = false,
+            isInterrupted = false,
+            activeBackendLabel = backend.activeBackendLabel,
+            statusHint = "Listening — speak naturally or interrupt anytime",
+            sessionStartedAtUtc = System.currentTimeMillis(),
             errorMessage = null,
             liveInputDraft = "",
             liveOutputDraft = ""
         )
 
-        conversationJob = scope.launch {
-            try {
-                val nowStr = SimpleDateFormat("EEEE, dd MMM yyyy h:mm a", Locale.getDefault())
-                    .apply { timeZone = TimeZone.getTimeZone(timezoneId) }
-                    .format(Date())
-                val vocabHint = if (vocabulary.isEmpty()) {
-                    "None"
-                } else {
-                    vocabulary.take(15).joinToString("; ") { "${it.alias} = ${it.canonicalValue}" }
-                }
-                val memoryProfile = if (memories.isEmpty()) {
-                    "No learned insights yet — listen attentively and learn the user's preferences, habits, goals, and style."
-                } else {
-                    memories.take(15).joinToString("\n") {
-                        "- [${it.category}] ${it.fact}" + if (it.pinned) " (pinned)" else ""
-                    }
-                }
-                val recentContinuity = if (recentTurns.isEmpty()) {
-                    "No previous conversation turns."
-                } else {
-                    recentTurns.take(8).reversed().joinToString("\n") {
-                        "${it.speaker}: ${it.text.take(180)}"
-                    }
-                }
-                val intentHistoryBlock = IntentHistoryManager.formatForGeminiContext(
-                    summaries = recentIntentSummaries,
-                    timezoneId = timezoneId,
-                    maxItems = 10
-                )
-                val sessionContextBlock = userSession.toAiConversationContext()
-
-                val liveModel = Firebase.ai.liveModel(
-                    modelName = LIVE_MODEL_NAME,
-                    generationConfig = liveGenerationConfig {
-                        responseModality = ResponseModality.AUDIO
-                        speechConfig = SpeechConfig(voice = Voice(_uiState.value.selectedVoice))
-                        inputAudioTranscription = AudioTranscriptionConfig()
-                        outputAudioTranscription = AudioTranscriptionConfig()
-                    },
-                    tools = buildLiveTools(),
-                    systemInstruction = content {
-                        text(
-                            """
-                            You are MAX, a warm, crisp, real-time voice Personal AI Command Center running on Android.
-                            $sessionContextBlock
-                            Current local time: $nowStr ($timezoneId).
-                            Personal vocabulary shortcuts: $vocabHint.
-                            
-                            What you have already learned about this user from past conversations (actively adapt your tone, suggestions, and shortcuts to match):
-                            $memoryProfile
-                            
-                            Recent intent summaries & executed actions (use these to understand follow-up voice commands like "change that", "add one more", "remind me about that", or "save that search as a note"):
-                            $intentHistoryBlock
-                            
-                            Recent conversation history for continuity:
-                            $recentContinuity
-                            
-                            Style: Keep spoken answers natural, concise (1 to 3 sentences), and conversational in English or Hinglish unless the user's learned style says otherwise.
-                            Self-improvement: When the user shares a lasting preference, routine, goal, or how they want you to behave, call remember_about_user right away so you remember it permanently.
-                            Live information: When the user asks about up-to-date news, weather, prices, scores, or current web facts, call web_search and summarize the verified result naturally.
-                            Actions: Whenever the user asks to add a task, schedule a reminder, add to shopping, log an INR expense, save a note, log an idea, or check their daily overview, call the matching tool right away and confirm clearly what you saved.
-                            """.trimIndent()
-                        )
-                    }
-                )
-
-                val session = withTimeout(30_000L) {
-                    liveModel.connect()
-                }
-                activeSession = session
-
-                _uiState.value = _uiState.value.copy(
-                    connectionState = GeminiLiveConnectionState.LIVE,
-                    voicePhase = VoiceInteractionPhase.LISTENING,
-                    sessionStartedAtUtc = System.currentTimeMillis(),
-                    errorMessage = null
-                )
-
-                session.startAudioConversation(
-                    functionCallHandler = { call: FunctionCallPart ->
-                        handleLiveFunctionCall(call)
-                    },
-                    transcriptHandler = { inputTranscript, outputTranscript ->
-                        val inText = inputTranscript?.text?.trim().orEmpty()
-                        val outText = outputTranscript?.text?.trim().orEmpty()
-                        if (inText.isNotBlank()) {
-                            appendOrUpdateLiveTranscript(LiveSpeaker.USER, inText)
-                        }
-                        if (outText.isNotBlank()) {
-                            appendOrUpdateLiveTranscript(LiveSpeaker.ASSISTANT, outText)
-                        }
-                    },
-                    enableInterruptions = true
-                )
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Log.e(LIVE_TAG, "Gemini Live session failed", e)
-                cleanupSessionInternal()
-                _uiState.value = _uiState.value.copy(
-                    connectionState = GeminiLiveConnectionState.ERROR,
-                    voicePhase = VoiceInteractionPhase.ERROR,
-                    isModelSpeaking = false,
-                    errorMessage = e.localizedMessage ?: "Could not connect to Gemini Live. Please check your connection and try again."
-                )
-            }
-        }
+        beginListeningTurn()
     }
 
     @SuppressLint("MissingPermission")
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     fun togglePause() {
         val current = _uiState.value.connectionState
-        val session = activeSession ?: return
-        scope.launch {
-            try {
-                if (current == GeminiLiveConnectionState.LIVE) {
-                    speakingDecayJob?.cancel()
-                    session.stopAudioConversation()
-                    _uiState.value = _uiState.value.copy(
-                        connectionState = GeminiLiveConnectionState.PAUSED,
-                        voicePhase = VoiceInteractionPhase.PAUSED,
-                        isModelSpeaking = false
-                    )
-                } else if (current == GeminiLiveConnectionState.PAUSED) {
-                    _uiState.value = _uiState.value.copy(
-                        connectionState = GeminiLiveConnectionState.LIVE,
-                        voicePhase = VoiceInteractionPhase.LISTENING
-                    )
-                    session.startAudioConversation(
-                        functionCallHandler = { call -> handleLiveFunctionCall(call) },
-                        transcriptHandler = { inputTranscript, outputTranscript ->
-                            val inText = inputTranscript?.text?.trim().orEmpty()
-                            val outText = outputTranscript?.text?.trim().orEmpty()
-                            if (inText.isNotBlank()) appendOrUpdateLiveTranscript(LiveSpeaker.USER, inText)
-                            if (outText.isNotBlank()) appendOrUpdateLiveTranscript(LiveSpeaker.ASSISTANT, outText)
-                        },
-                        enableInterruptions = true
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Log.e(LIVE_TAG, "Toggle pause failed", e)
-                _uiState.value = _uiState.value.copy(
-                    connectionState = GeminiLiveConnectionState.ERROR,
-                    voicePhase = VoiceInteractionPhase.ERROR,
-                    errorMessage = e.localizedMessage ?: "Live audio interrupted."
-                )
-            }
+        if (current == GeminiLiveConnectionState.LIVE) {
+            turnGeneration.incrementAndGet()
+            cancelInFlightWork()
+            speechController.stopBargeInMonitor()
+            speechController.stopListening()
+            speechController.stopSpeaking()
+            _uiState.value = _uiState.value.copy(
+                connectionState = GeminiLiveConnectionState.PAUSED,
+                voicePhase = VoiceInteractionPhase.PAUSED,
+                isModelSpeaking = false,
+                isProcessing = false,
+                isInterrupted = false,
+                statusHint = "Session paused — tap Resume to continue"
+            )
+        } else if (current == GeminiLiveConnectionState.PAUSED) {
+            _uiState.value = _uiState.value.copy(
+                connectionState = GeminiLiveConnectionState.LIVE,
+                voicePhase = VoiceInteractionPhase.LISTENING,
+                isModelSpeaking = false,
+                isProcessing = false,
+                isInterrupted = false,
+                activeBackendLabel = getAiBackendConfig().activeBackendLabel,
+                statusHint = "Resumed — listening now",
+                errorMessage = null
+            )
+            beginListeningTurn()
         }
     }
 
-    fun switchToListeningMode() {
-        if (_uiState.value.connectionState == GeminiLiveConnectionState.LIVE) {
-            speakingDecayJob?.cancel()
-            _uiState.value = _uiState.value.copy(
-                voicePhase = VoiceInteractionPhase.LISTENING,
-                isModelSpeaking = false
-            )
+    /**
+     * Immediately interrupts any active MAX reply or in-flight AI processing, records the
+     * interrupted state into the multi-turn history, and opens the mic so the user's new
+     * utterance is answered by combining all prior messages with the new input.
+     */
+    fun interruptAndListenNow() {
+        val state = _uiState.value
+        if (state.connectionState != GeminiLiveConnectionState.LIVE) return
+
+        val wasInterruptingReply = state.isModelSpeaking || state.isProcessing
+        val interruptedDraft = state.liveOutputDraft.trim()
+
+        val generation = turnGeneration.incrementAndGet()
+        cancelInFlightWork()
+        speechController.stopBargeInMonitor()
+        speechController.stopSpeaking()
+        speechController.stopListening()
+
+        if (wasInterruptingReply) {
+            lastSpokenFinishedAtUtc = System.currentTimeMillis()
+            if (interruptedDraft.isNotBlank()) {
+                lastSpokenReplyText = interruptedDraft
+                appendHistory("model", "[Interrupted by user mid-reply while saying: ${interruptedDraft.take(200)}]")
+            }
         }
+
+        _uiState.value = _uiState.value.copy(
+            voicePhase = VoiceInteractionPhase.LISTENING,
+            isModelSpeaking = false,
+            isProcessing = false,
+            isInterrupted = wasInterruptingReply,
+            statusHint = if (wasInterruptingReply) "Interrupted — listening to you now…" else "Listening…",
+            errorMessage = null
+        )
+
+        // Wait a short acoustic settling pause after halting TTS so speaker tail never loops back into mic
+        scheduleAutoRelisten(generation, delayMs = if (wasInterruptingReply) 280L else 60L)
+    }
+
+    fun switchToListeningMode() {
+        interruptAndListenNow()
     }
 
     fun announceSystemEvent(message: String, operationId: String? = null) {
@@ -428,140 +298,538 @@ class GeminiLiveController(
 
     fun sendTextIntoLiveSession(text: String) {
         val trimmed = text.trim()
-        val session = activeSession ?: return
         if (trimmed.isBlank()) return
-        scope.launch {
-            try {
-                flushPendingTurn()
-                appendFinalTurn(LiveSpeaker.USER, trimmed)
-                onTurnPersisted(activeSessionId, LiveSpeaker.USER, trimmed)
-                sessionTurnCount++
-                session.send(trimmed)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Log.e(LIVE_TAG, "Failed to send text into Live session", e)
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = e.localizedMessage ?: "Failed to send message to Live session."
-                )
-            }
+        if (_uiState.value.connectionState != GeminiLiveConnectionState.LIVE &&
+            _uiState.value.connectionState != GeminiLiveConnectionState.PAUSED
+        ) {
+            return
         }
+
+        // Barge-in if MAX was speaking or listening
+        val wasInterrupting = _uiState.value.isModelSpeaking || _uiState.value.isProcessing
+        val interruptedDraft = _uiState.value.liveOutputDraft.trim()
+        val generation = turnGeneration.incrementAndGet()
+        cancelInFlightWork()
+        speechController.stopBargeInMonitor()
+        speechController.stopSpeaking()
+        speechController.stopListening()
+
+        if (wasInterrupting && interruptedDraft.isNotBlank()) {
+            appendHistory("model", "[Interrupted by user while saying: ${interruptedDraft.take(200)}]")
+        }
+
+        if (_uiState.value.connectionState == GeminiLiveConnectionState.PAUSED) {
+            _uiState.value = _uiState.value.copy(connectionState = GeminiLiveConnectionState.LIVE)
+        }
+
+        launchUserTurn(trimmed, generation)
     }
 
     fun stopLiveSession() {
-        flushPendingTurn()
-        speakingDecayJob?.cancel()
+        turnGeneration.incrementAndGet()
+        cancelInFlightWork()
+        speechController.stopBargeInMonitor()
+        speechController.stopListening()
+        speechController.stopSpeaking()
+
         val endedSessionId = activeSessionId
         val capturedTurns = sessionTurnCount
         sessionTurnCount = 0
 
-        conversationJob?.cancel()
-        conversationJob = null
-        scope.launch {
-            cleanupSessionInternal()
-            _uiState.value = _uiState.value.copy(
-                connectionState = GeminiLiveConnectionState.IDLE,
-                voicePhase = VoiceInteractionPhase.IDLE,
-                isModelSpeaking = false,
-                liveInputDraft = "",
-                liveOutputDraft = ""
-            )
-            if (capturedTurns > 0) {
-                onSessionEnded(endedSessionId, capturedTurns)
-            }
+        _uiState.value = _uiState.value.copy(
+            connectionState = GeminiLiveConnectionState.IDLE,
+            voicePhase = VoiceInteractionPhase.IDLE,
+            isModelSpeaking = false,
+            isProcessing = false,
+            isInterrupted = false,
+            statusHint = "",
+            liveInputDraft = "",
+            liveOutputDraft = ""
+        )
+
+        if (capturedTurns > 0) {
+            onSessionEnded(endedSessionId, capturedTurns)
         }
     }
 
     fun clearTranscripts() {
+        sessionHistory.clear()
         _uiState.value = _uiState.value.copy(transcripts = emptyList(), errorMessage = null)
     }
 
-    private fun handleLiveFunctionCall(call: FunctionCallPart): FunctionResponsePart {
-        flushPendingTurn()
-        val argsMap = call.args.mapValues { (_, jsonElement) ->
-            jsonElement.toString().trim('"')
+    private fun beginListeningTurn() {
+        if (_uiState.value.connectionState != GeminiLiveConnectionState.LIVE) return
+
+        // Hard guard: never open the microphone while TTS is still actively speaking
+        if (_uiState.value.isModelSpeaking || speechController.speechState.value.isSpeaking) {
+            scheduleAutoRelisten(turnGeneration.get(), delayMs = 550L)
+            return
         }
-        val (summary, operationId) = runBlocking(Dispatchers.IO) {
-            try {
-                onToolCall(call.name, argsMap)
-            } catch (e: Exception) {
-                Log.e(LIVE_TAG, "Tool execution failed for ${call.name}", e)
-                ("Error: ${e.localizedMessage ?: "Action failed"}") to null
+
+        val generation = turnGeneration.incrementAndGet()
+        relistenJob?.cancel()
+        speechController.stopBargeInMonitor()
+
+        _uiState.value = _uiState.value.copy(
+            voicePhase = VoiceInteractionPhase.LISTENING,
+            isModelSpeaking = false,
+            isProcessing = false,
+            activeBackendLabel = getAiBackendConfig().activeBackendLabel
+        )
+
+        speechController.startListening(
+            onPartialResult = { partial ->
+                if (generation != turnGeneration.get()) return@startListening
+                if (_uiState.value.isModelSpeaking || speechController.speechState.value.isSpeaking) return@startListening
+                val elapsedMs = System.currentTimeMillis() - lastSpokenFinishedAtUtc
+                if (isLikelySelfEcho(partial, lastSpokenReplyText, elapsedMs)) {
+                    return@startListening
+                }
+                if (_uiState.value.connectionState == GeminiLiveConnectionState.LIVE) {
+                    _uiState.value = _uiState.value.copy(
+                        liveInputDraft = partial,
+                        statusHint = "Hearing: \"$partial\""
+                    )
+                }
+            },
+            onFinalResult = { spoken ->
+                if (generation != turnGeneration.get()) return@startListening
+                if (_uiState.value.isModelSpeaking || speechController.speechState.value.isSpeaking) {
+                    return@startListening
+                }
+                val elapsedMs = System.currentTimeMillis() - lastSpokenFinishedAtUtc
+                if (isLikelySelfEcho(spoken, lastSpokenReplyText, elapsedMs)) {
+                    Log.d(LIVE_TAG, "Suppressed acoustic self-echo transcript: ${spoken.take(80)}")
+                    _uiState.value = _uiState.value.copy(
+                        liveInputDraft = "",
+                        statusHint = "Listening… speak whenever you're ready"
+                    )
+                    scheduleAutoRelisten(generation, delayMs = 420L)
+                    return@startListening
+                }
+                consecutiveErrorCount = 0
+                if (_uiState.value.connectionState == GeminiLiveConnectionState.LIVE && spoken.isNotBlank()) {
+                    launchUserTurn(spoken, generation)
+                } else {
+                    scheduleAutoRelisten(generation, delayMs = 350L)
+                }
+            },
+            onError = { errorCode, message ->
+                if (generation != turnGeneration.get()) return@startListening
+                if (_uiState.value.connectionState != GeminiLiveConnectionState.LIVE) return@startListening
+
+                when (errorCode) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        _uiState.value = _uiState.value.copy(
+                            connectionState = GeminiLiveConnectionState.ERROR,
+                            voicePhase = VoiceInteractionPhase.ERROR,
+                            errorMessage = message,
+                            statusHint = "Microphone permission required"
+                        )
+                    }
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        _uiState.value = _uiState.value.copy(
+                            voicePhase = VoiceInteractionPhase.LISTENING,
+                            statusHint = "Listening… speak whenever you're ready",
+                            errorMessage = null
+                        )
+                        scheduleAutoRelisten(generation, delayMs = 400L)
+                    }
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                        scheduleAutoRelisten(generation, delayMs = 750L)
+                    }
+                    else -> {
+                        consecutiveErrorCount++
+                        if (consecutiveErrorCount <= 3) {
+                            _uiState.value = _uiState.value.copy(
+                                statusHint = "Reconnecting mic…",
+                                errorMessage = null
+                            )
+                            scheduleAutoRelisten(generation, delayMs = 950L)
+                        } else {
+                            _uiState.value = _uiState.value.copy(
+                                voicePhase = VoiceInteractionPhase.LISTENING,
+                                errorMessage = message,
+                                statusHint = "Tap the orb to resume listening or type below"
+                            )
+                        }
+                    }
+                }
             }
-        }
-        appendFinalTurn(LiveSpeaker.SYSTEM, summary, operationId)
-        val responseJson = buildJsonObject {
-            put("status", JsonPrimitive("ok"))
-            put("summary", JsonPrimitive(summary))
-        }
-        return FunctionResponsePart(call.name, responseJson, call.id)
-    }
-
-    private fun flushPendingTurn() {
-        val spk = pendingSpeaker
-        val txt = pendingText.trim()
-        pendingSpeaker = null
-        pendingText = ""
-        if (spk != null && txt.length >= 2) {
-            onTurnPersisted(activeSessionId, spk, txt)
-            sessionTurnCount++
-        }
-    }
-
-    private fun appendOrUpdateLiveTranscript(speaker: LiveSpeaker, chunk: String) {
-        if (pendingSpeaker != null && pendingSpeaker != speaker) {
-            flushPendingTurn()
-        }
-        val state = _uiState.value
-        val updatedList = state.transcripts.toMutableList()
-        val last = updatedList.lastOrNull()
-        val mergedText: String
-        if (last != null && last.speaker == speaker && (System.currentTimeMillis() - last.timestampUtc) < 6_000L) {
-            mergedText = if (chunk.startsWith(last.text, ignoreCase = true)) {
-                chunk
-            } else {
-                "${last.text} $chunk".trim()
-            }
-            updatedList[updatedList.lastIndex] = last.copy(
-                text = mergedText,
-                timestampUtc = System.currentTimeMillis()
-            )
-        } else {
-            mergedText = chunk
-            updatedList.add(LiveTranscriptItem(speaker = speaker, text = chunk))
-        }
-        pendingSpeaker = speaker
-        pendingText = mergedText
-
-        val nextPhase = if (speaker == LiveSpeaker.ASSISTANT) {
-            scheduleSpeakingDecayToListening()
-            VoiceInteractionPhase.SPEAKING
-        } else {
-            speakingDecayJob?.cancel()
-            VoiceInteractionPhase.LISTENING
-        }
-
-        _uiState.value = state.copy(
-            transcripts = updatedList.takeLast(30),
-            voicePhase = nextPhase,
-            isModelSpeaking = (speaker == LiveSpeaker.ASSISTANT),
-            liveInputDraft = if (speaker == LiveSpeaker.USER) mergedText else state.liveInputDraft,
-            liveOutputDraft = if (speaker == LiveSpeaker.ASSISTANT) mergedText else state.liveOutputDraft
         )
     }
 
-    private fun scheduleSpeakingDecayToListening() {
-        speakingDecayJob?.cancel()
-        speakingDecayJob = scope.launch {
-            delay(2_800L)
-            val current = _uiState.value
-            if (current.connectionState == GeminiLiveConnectionState.LIVE &&
-                current.voicePhase == VoiceInteractionPhase.SPEAKING
+    private fun scheduleAutoRelisten(expectedGeneration: Long, delayMs: Long) {
+        relistenJob?.cancel()
+        relistenJob = scope.launch {
+            delay(delayMs)
+            if (expectedGeneration == turnGeneration.get() &&
+                _uiState.value.connectionState == GeminiLiveConnectionState.LIVE &&
+                !_uiState.value.isProcessing &&
+                !_uiState.value.isModelSpeaking
             ) {
-                _uiState.value = current.copy(
-                    voicePhase = VoiceInteractionPhase.LISTENING,
-                    isModelSpeaking = false
+                beginListeningTurn()
+            }
+        }
+    }
+
+    private fun launchUserTurn(userText: String, generation: Long) {
+        activeTurnJob?.cancel()
+        relistenJob?.cancel()
+
+        val cleanInput = userText.trim()
+        if (cleanInput.isBlank()) {
+            scheduleAutoRelisten(generation, 300L)
+            return
+        }
+
+        appendFinalTurn(LiveSpeaker.USER, cleanInput)
+        onTurnPersisted(activeSessionId, LiveSpeaker.USER, cleanInput)
+        sessionTurnCount++
+
+        val backendConfig = getAiBackendConfig()
+        _uiState.value = _uiState.value.copy(
+            voicePhase = VoiceInteractionPhase.PROCESSING,
+            isProcessing = true,
+            isModelSpeaking = false,
+            isInterrupted = false,
+            activeBackendLabel = backendConfig.activeBackendLabel,
+            liveInputDraft = cleanInput,
+            statusHint = "Processing your request…",
+            errorMessage = null
+        )
+
+        // Enable concurrent barge-in even while MAX is thinking/processing!
+        if (getHandsFreeBargeInEnabled()) {
+            speechController.startBargeInMonitor(graceDelayMs = 350L) {
+                if (generation == turnGeneration.get() &&
+                    _uiState.value.connectionState == GeminiLiveConnectionState.LIVE
+                ) {
+                    interruptAndListenNow()
+                }
+            }
+        }
+
+        activeTurnJob = scope.launch {
+            try {
+                val appStateNow = getActiveAppStateSnapshot()
+                val nowStr = SimpleDateFormat("EEEE, dd MMM yyyy h:mm a", Locale.getDefault())
+                    .apply { timeZone = TimeZone.getTimeZone(currentTimezoneId) }
+                    .format(Date())
+
+                val turnPrompt = """
+                    Current local time: $nowStr ($currentTimezoneId).
+                    Live App State (active & overdue tasks, reminders, shopping, focus timer):
+                    ${appStateNow.ifBlank { "No active items." }}
+                    
+                    User just said:
+                    <<<
+                    $cleanInput
+                    >>>
+                    
+                    Combine all prior conversation turns above (including any interrupted context) with what the user just said, execute every requested app function via the `actions` array, and reply naturally in `spokenReply`.
+                """.trimIndent()
+
+                val historySnapshot = synchronized(sessionHistory) { sessionHistory.toList() }
+
+                val rawJsonResult = withTimeout(45_000L) {
+                    requestLiveReply(
+                        backendConfig = backendConfig,
+                        systemInstruction = currentSystemInstruction,
+                        history = historySnapshot,
+                        turnPrompt = turnPrompt
+                    )
+                }
+
+                // If user interrupted while AI was responding, drop this stale reply cleanly
+                if (generation != turnGeneration.get() || _uiState.value.connectionState != GeminiLiveConnectionState.LIVE) {
+                    return@launch
+                }
+
+                when (rawJsonResult) {
+                    is MaxResult.Failure -> {
+                        val errMsg = rawJsonResult.error.userMessage
+                        _uiState.value = _uiState.value.copy(
+                            isProcessing = false,
+                            voicePhase = VoiceInteractionPhase.LISTENING,
+                            errorMessage = errMsg,
+                            statusHint = "Issue reached AI — tap orb or speak to retry"
+                        )
+                        appendFinalTurn(LiveSpeaker.SYSTEM, "AI issue: $errMsg")
+                        scheduleAutoRelisten(generation, delayMs = 1_600L)
+                    }
+                    is MaxResult.Success -> {
+                        val parsed = parseLiveJsonResponse(rawJsonResult.data)
+
+                        // Execute all requested app actions concurrently on Dispatchers.IO
+                        val actionReceipts: List<Pair<String, String?>> = if (parsed.actions.isNotEmpty()) {
+                            _uiState.value = _uiState.value.copy(
+                                statusHint = "Executing ${parsed.actions.size} action${if (parsed.actions.size > 1) "s" else ""}…"
+                            )
+                            withContext(Dispatchers.IO) {
+                                coroutineScope {
+                                    parsed.actions.map { action ->
+                                        async {
+                                            try {
+                                                onToolCall(action.name, action.args)
+                                            } catch (ce: CancellationException) {
+                                                throw ce
+                                            } catch (e: Exception) {
+                                                Log.e(LIVE_TAG, "Live tool failed: ${action.name}", e)
+                                                ("Failed ${action.name}: ${e.localizedMessage ?: "error"}") to null
+                                            }
+                                        }
+                                    }.awaitAll()
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        }
+
+                        if (generation != turnGeneration.get() || _uiState.value.connectionState != GeminiLiveConnectionState.LIVE) {
+                            return@launch
+                        }
+
+                        actionReceipts.forEach { (summary, opId) ->
+                            if (summary.isNotBlank()) {
+                                appendFinalTurn(LiveSpeaker.SYSTEM, summary, opId)
+                            }
+                        }
+
+                        val spokenReply = parsed.spokenReply.ifBlank {
+                            if (actionReceipts.isNotEmpty()) {
+                                actionReceipts.joinToString(". ") { it.first }
+                            } else {
+                                "Done! What would you like to do next?"
+                            }
+                        }
+
+                        // Persist combined multi-turn memory for follow-up & interruption continuity
+                        appendHistory("user", cleanInput)
+                        val modelHistorySummary = if (actionReceipts.isNotEmpty()) {
+                            "$spokenReply [Executed: ${actionReceipts.joinToString("; ") { it.first }}]"
+                        } else {
+                            spokenReply
+                        }
+                        appendHistory("model", modelHistorySummary)
+
+                        appendFinalTurn(LiveSpeaker.ASSISTANT, spokenReply)
+                        onTurnPersisted(activeSessionId, LiveSpeaker.ASSISTANT, spokenReply)
+                        sessionTurnCount++
+
+                        lastSpokenReplyText = spokenReply
+                        speechController.stopListening()
+                        speechController.stopBargeInMonitor()
+
+                        _uiState.value = _uiState.value.copy(
+                            voicePhase = VoiceInteractionPhase.SPEAKING,
+                            isProcessing = false,
+                            isModelSpeaking = true,
+                            isInterrupted = false,
+                            liveOutputDraft = spokenReply,
+                            statusHint = "Speaking… tap orb or Interrupt to jump in",
+                            errorMessage = null
+                        )
+
+                        // Hands-free VAD barge-in during TTS ONLY runs when headphones/Bluetooth are connected
+                        // so built-in loudspeaker TTS audio NEVER leaks into the mic and responds to itself.
+                        if (getHandsFreeBargeInEnabled()) {
+                            speechController.startBargeInMonitor(
+                                graceDelayMs = 650L,
+                                requireHeadsetForTtsEchoSafety = true
+                            ) {
+                                if (generation == turnGeneration.get() &&
+                                    _uiState.value.connectionState == GeminiLiveConnectionState.LIVE
+                                ) {
+                                    interruptAndListenNow()
+                                }
+                            }
+                        }
+
+                        speechController.speak(spokenReply) {
+                            speechController.stopBargeInMonitor()
+                            lastSpokenFinishedAtUtc = System.currentTimeMillis()
+                            if (generation == turnGeneration.get() &&
+                                _uiState.value.connectionState == GeminiLiveConnectionState.LIVE
+                            ) {
+                                _uiState.value = _uiState.value.copy(
+                                    isModelSpeaking = false,
+                                    voicePhase = VoiceInteractionPhase.LISTENING,
+                                    liveInputDraft = "",
+                                    statusHint = "Listening…"
+                                )
+                                // Wait 550ms after TTS finishes so speaker hardware buffer & room echo fully decay
+                                scheduleAutoRelisten(generation, delayMs = 550L)
+                            }
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: TimeoutCancellationException) {
+                if (generation == turnGeneration.get() && _uiState.value.connectionState == GeminiLiveConnectionState.LIVE) {
+                    _uiState.value = _uiState.value.copy(
+                        isProcessing = false,
+                        voicePhase = VoiceInteractionPhase.LISTENING,
+                        errorMessage = "Response timed out — ready to listen again.",
+                        statusHint = "Listening…"
+                    )
+                    scheduleAutoRelisten(generation, delayMs = 900L)
+                }
+            } catch (e: Exception) {
+                Log.e(LIVE_TAG, "Live turn failed", e)
+                if (generation == turnGeneration.get() && _uiState.value.connectionState == GeminiLiveConnectionState.LIVE) {
+                    _uiState.value = _uiState.value.copy(
+                        isProcessing = false,
+                        voicePhase = VoiceInteractionPhase.LISTENING,
+                        errorMessage = e.localizedMessage ?: "Something went wrong — ready to listen again.",
+                        statusHint = "Listening…"
+                    )
+                    scheduleAutoRelisten(generation, delayMs = 1_100L)
+                }
+            }
+        }
+    }
+
+    private suspend fun requestLiveReply(
+        backendConfig: AiBackendConfig,
+        systemInstruction: String,
+        history: List<Pair<String, String>>,
+        turnPrompt: String
+    ): MaxResult<String> {
+        if (backendConfig.isCustomKeyActive) {
+            return GeminiDirectApiClient.generateJson(
+                config = backendConfig,
+                systemInstruction = systemInstruction,
+                historyTurns = history,
+                userPrompt = turnPrompt,
+                temperature = 0.3
+            )
+        }
+
+        return try {
+            val model = Firebase.ai.generativeModel(
+                modelName = DEFAULT_GEMINI_MODEL,
+                generationConfig = generationConfig {
+                    temperature = 0.3f
+                    responseMimeType = "application/json"
+                },
+                systemInstruction = content { text(systemInstruction) }
+            )
+            val contentList = mutableListOf<Content>()
+            history.forEach { (role, text) ->
+                if (text.isNotBlank()) {
+                    contentList.add(content(role = role) { text(text) })
+                }
+            }
+            contentList.add(content(role = "user") { text(turnPrompt) })
+
+            val response = model.generateContent(contentList)
+            val raw = response.text?.trim().orEmpty()
+            if (raw.isBlank()) {
+                MaxResult.Failure(com.example.core.MaxErrors.aiOfflineOrFailed("Empty response from MAX Live."))
+            } else {
+                MaxResult.Success(GeminiDirectApiClient.stripJsonCodeFences(raw))
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(LIVE_TAG, "Firebase AI Live turn failed", e)
+            MaxResult.Failure(
+                com.example.core.MaxErrors.aiOfflineOrFailed(
+                    e.localizedMessage ?: "Unable to reach Firebase AI. You can also configure a Personal Gemini API Key in Settings."
                 )
+            )
+        }
+    }
+
+    private fun buildLiveSystemInstruction(
+        userSession: UserSessionContext,
+        vocabulary: List<VocabularyEntity>,
+        memories: List<UserMemoryEntity>,
+        recentIntentSummaries: List<IntentSummary>,
+        timezoneId: String,
+        userProfilePrompt: String = ""
+    ): String {
+        val vocabHint = if (vocabulary.isEmpty()) {
+            "None"
+        } else {
+            vocabulary.take(15).joinToString("; ") { "${it.alias} = ${it.canonicalValue}" }
+        }
+        val memoryProfile = if (memories.isEmpty()) {
+            "No learned insights yet — listen attentively and save durable preferences with remember_about_user."
+        } else {
+            memories.take(15).joinToString("\n") {
+                "- [${it.category}] ${it.fact}" + if (it.pinned) " (pinned)" else ""
+            }
+        }
+        val intentHistoryBlock = IntentHistoryManager.formatForGeminiContext(
+            summaries = recentIntentSummaries,
+            timezoneId = timezoneId,
+            maxItems = 10
+        )
+        val profileSection = if (userProfilePrompt.isBlank()) "" else "\n$userProfilePrompt\n"
+
+        return """
+            You are MAX, a warm, crisp, real-time concurrent voice Personal AI Command Center running on Android.
+            ${userSession.toAiConversationContext()}$profileSection
+            Personal vocabulary shortcuts: $vocabHint.
+            
+            What you have learned about this user:
+            $memoryProfile
+            
+            Recent intent summaries & executed actions:
+            $intentHistoryBlock
+            
+            CONVERSATION & INTERRUPTION RULES:
+            - Always adapt your tone, personality, and depth to match the User Personalization & Assistant Persona above.
+            - Always combine ALL previous turns in this session (including any `[Interrupted by user ...]` markers) with the user's current utterance so follow-ups, corrections, and mid-sentence pivots feel completely natural.
+            - Keep `spokenReply` concise (1 to 3 spoken sentences), warm, and clear in English or Hinglish matching the user. Never read out JSON, raw IDs, or markdown symbols.
+            - Tasks (max 20 active) and reminders (max 10 active) are NEVER auto-completed. Only mark a task or reminder done when the user explicitly confirms they completed it.
+            
+            FULL APP VOICE CONTROL — Return 0 or more objects in `actions` to control ANY feature in MAX:
+            - `create_task`: args { "title", "priority": "LOW|NORMAL|HIGH|URGENT", "category", "tags", "followUpTarget" }
+            - `complete_task`: args { "title", "id" (optional from Live App State) }
+            - `delete_task`: args { "title", "id" (optional) }
+            - `create_reminder`: args { "title", "minutesFromNow": "integer", "triggerAtIsoLocal": "yyyy-MM-dd'T'HH:mm:ss (optional)", "recurrenceFreq": "NONE|DAILY|WEEKLY|MONTHLY" }
+            - `complete_reminder`: args { "title", "id" (optional) }
+            - `snooze_reminder`: args { "title", "id" (optional), "minutes": "integer (default 15)" }
+            - `delete_reminder`: args { "title", "id" (optional) }
+            - `add_shopping_item`: args { "name", "quantity" }
+            - `complete_shopping_item`: args { "name" }
+            - `log_expense`: args { "amountInr": "number", "category", "merchant" }
+            - `log_idea`: args { "title", "description" }
+            - `save_note`: args { "title", "body" }
+            - `start_focus_session`: args { "label", "durationMinutes": "integer (default 25)" }
+            - `stop_focus_session`: args {}
+            - `get_daily_summary`: args {}
+            - `send_daily_digest`: args {}
+            - `search_saved_items`: args { "query" }
+            - `search_contact_dial`: args { "contactQuery" }
+            - `web_search`: args { "query" }
+            - `generate_image`: args { "prompt" }
+            - `navigate_screen`: args { "screen": "command|today|tasks|reminders|notes|ideas|finance|shopping|search|studio|settings|history" }
+            - `remember_about_user`: args { "category": "PREFERENCE|HABIT|GOAL|STYLE|CONTEXT", "fact", "evidence" }
+            - `undo_operation`: args {}
+            
+            OUTPUT FORMAT (STRICT JSON ONLY):
+            {
+              "spokenReply": "Natural spoken response confirming what you did or answering the user.",
+              "actions": [
+                { "name": "tool_name", "args": { "key": "value" } }
+              ]
+            }
+        """.trimIndent()
+    }
+
+    private fun appendHistory(role: String, text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        synchronized(sessionHistory) {
+            sessionHistory.add(role to clean.take(450))
+            while (sessionHistory.size > 20) {
+                sessionHistory.removeAt(0)
             }
         }
     }
@@ -572,16 +840,108 @@ class GeminiLiveController(
             speaker = speaker,
             text = text,
             operationId = operationId
-        )).takeLast(30)
+        )).takeLast(40)
         _uiState.value = state.copy(transcripts = updatedList)
     }
 
-    private suspend fun cleanupSessionInternal() {
-        val session = activeSession
-        activeSession = null
-        if (session != null) {
-            runCatching { session.stopAudioConversation() }
-            runCatching { session.close() }
+    private fun cancelInFlightWork() {
+        activeTurnJob?.cancel()
+        activeTurnJob = null
+        relistenJob?.cancel()
+        relistenJob = null
+    }
+
+    companion object {
+        private val liveJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        fun parseLiveJsonResponse(rawJson: String): ParsedLiveReply {
+            val cleaned = GeminiDirectApiClient.stripJsonCodeFences(rawJson)
+            return runCatching {
+                val obj = liveJson.parseToJsonElement(cleaned).jsonObject
+                val spoken = (obj["spokenReply"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    .ifBlank { (obj["assistantReply"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty() }
+                val actionsArr = obj["actions"] as? JsonArray ?: JsonArray(emptyList())
+                val actions = mutableListOf<LiveToolInvocation>()
+                for (element in actionsArr) {
+                    val item = element as? JsonObject ?: continue
+                    val name = (item["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                        .ifBlank { (item["toolName"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty() }
+                    if (name.isBlank()) continue
+                    val argsMap = mutableMapOf<String, String>()
+                    val argsObj = item["args"] as? JsonObject
+                    if (argsObj != null) {
+                        argsObj.forEach { (k, v) ->
+                            if (v !is JsonNull) {
+                                val str = (v as? JsonPrimitive)?.contentOrNull ?: v.toString()
+                                argsMap[k] = str.trim()
+                            }
+                        }
+                    } else {
+                        // Tolerate flat tool object formats as fallback
+                        item.forEach { (k, v) ->
+                            if (k != "name" && k != "toolName" && v !is JsonNull) {
+                                val str = (v as? JsonPrimitive)?.contentOrNull ?: v.toString()
+                                argsMap[k] = str.trim()
+                            }
+                        }
+                    }
+                    actions.add(LiveToolInvocation(name = name, args = argsMap))
+                }
+                ParsedLiveReply(spokenReply = spoken, actions = actions)
+            }.getOrElse {
+                // Fallback if model ever returned plain text instead of JSON
+                ParsedLiveReply(spokenReply = cleaned.take(400), actions = emptyList())
+            }
         }
+
+        fun combineContextWithInterruption(
+            history: List<Pair<String, String>>,
+            interruptedReply: String?,
+            latestUserUtterance: String
+        ): List<Pair<String, String>> {
+            val combined = history.toMutableList()
+            val interrupted = interruptedReply?.trim().orEmpty()
+            if (interrupted.isNotBlank()) {
+                combined.add("model" to "[Interrupted by user mid-reply while saying: ${interrupted.take(200)}]")
+            }
+            val latest = latestUserUtterance.trim()
+            if (latest.isNotBlank()) {
+                combined.add("user" to latest)
+            }
+            return combined
+        }
+
+        /**
+         * Detects when SpeechRecognizer accidentally captured MAX's own TTS audio tail or room echo
+         * right after MAX finished speaking, preventing feedback loops where MAX responds to itself.
+         */
+        fun isLikelySelfEcho(
+            heardText: String,
+            lastSpokenReply: String,
+            elapsedSinceTtsFinishedMs: Long
+        ): Boolean {
+            if (elapsedSinceTtsFinishedMs !in 0L..6_500L) return false
+            val heardClean = normalizeEchoText(heardText)
+            val spokenClean = normalizeEchoText(lastSpokenReply)
+            if (heardClean.length < 3 || spokenClean.length < 3) return false
+
+            if (spokenClean.contains(heardClean) || heardClean.contains(spokenClean)) {
+                return true
+            }
+
+            val heardTokens = heardClean.split(" ").filter { it.length >= 2 }
+            val spokenTokens = spokenClean.split(" ").filter { it.length >= 2 }.toSet()
+            if (heardTokens.isEmpty() || spokenTokens.isEmpty()) return false
+
+            val overlapCount = heardTokens.count { it in spokenTokens }
+            val ratio = overlapCount.toDouble() / heardTokens.size.toDouble()
+            return ratio >= 0.55
+        }
+
+        private fun normalizeEchoText(raw: String): String =
+            raw.lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
     }
 }

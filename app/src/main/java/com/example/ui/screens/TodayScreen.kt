@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Flag
@@ -25,21 +27,28 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,13 +57,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.ReminderEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.local.TaskEntity
+import com.example.data.local.UserPreferences
+import com.example.data.local.formatDigestTimeLabel
 import com.example.data.local.parsedTags
 import com.example.data.repository.formatShortTime
 import com.example.data.repository.formatTimeOnly
 import com.example.data.repository.isSameLocalDay
+import com.example.platform.ReminderScheduler
 import com.example.ui.ActivityMonitorState
 import com.example.ui.components.CategoryBadgePill
 import com.example.ui.components.CategoryFilterRow
@@ -69,17 +82,28 @@ fun TodayScreen(
     categories: List<TaskCategoryEntity> = emptyList(),
     selectedCategory: String? = null,
     reminders: List<ReminderEntity>,
+    expenses: List<ExpenseEntity> = emptyList(),
+    preferences: UserPreferences = UserPreferences(),
     activityMonitor: ActivityMonitorState = ActivityMonitorState(),
     onSelectCategory: (String?) -> Unit = {},
     onToggleTaskDone: (String) -> Unit,
     onMarkReminderDone: (String) -> Unit,
     onSnoozeReminder: (String) -> Unit,
     onSkipReminder: (String) -> Unit,
+    onSetDailyDigestEnabled: (Boolean) -> Unit = {},
+    onSetDailyDigestTime: (Int, Int) -> Unit = { _, _ -> },
+    onSendDailyDigestNow: () -> Unit = {},
     onNavigateToCommand: () -> Unit,
     onNavigateToTasks: () -> Unit,
     onNavigateToHistory: () -> Unit = onNavigateToTasks
 ) {
     val now = System.currentTimeMillis()
+    var showDigestTimePicker by remember { mutableStateOf(false) }
+
+    val dailyDigestSummary = remember(tasks, expenses) {
+        ReminderScheduler.compileDailyDigest(tasks = tasks, expenses = expenses, nowUtc = now)
+    }
+
     val categoryCounts = remember(tasks) {
         tasks.groupingBy { it.category }.eachCount()
     }
@@ -103,6 +127,18 @@ fun TodayScreen(
     val completionRatio = if (totalCommitments > 0) {
         completedCommitments.toFloat() / totalCommitments.toFloat()
     } else 0f
+
+    if (showDigestTimePicker) {
+        DailyDigestTimePickerDialog(
+            initialHour = preferences.dailyDigestHour,
+            initialMinute = preferences.dailyDigestMinute,
+            onConfirm = { hour, minute ->
+                onSetDailyDigestTime(hour, minute)
+                showDigestTimePicker = false
+            },
+            onDismiss = { showDigestTimePicker = false }
+        )
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -177,6 +213,169 @@ fun TodayScreen(
                                 modifier = Modifier.testTag("today_overview_history_btn")
                             ) {
                                 Text("Date & Time Log")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Daily Digest Card (Completed Tasks + Logged Expenses Summary & Preferred Schedule)
+            item(key = "today_daily_digest_card") {
+                val digestTimeLabel = formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("today_daily_digest_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Daily Digest Summary",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (preferences.dailyDigestEnabled) {
+                                            "Scheduled daily at $digestTimeLabel"
+                                        } else {
+                                            "Daily Digest notification paused"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = preferences.dailyDigestEnabled,
+                                onCheckedChange = onSetDailyDigestEnabled,
+                                modifier = Modifier.testTag("today_digest_toggle")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF10B981),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "${dailyDigestSummary.completedTasksCount} Completed",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${dailyDigestSummary.openTasksCount} open tasks",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AccountBalanceWallet,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = dailyDigestSummary.totalExpenseFormatted,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${dailyDigestSummary.loggedExpensesCount} logged today",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (dailyDigestSummary.completedTaskTitles.isNotEmpty() || dailyDigestSummary.expenseHighlights.isNotEmpty()) {
+                            Text(
+                                text = buildList {
+                                    if (dailyDigestSummary.completedTaskTitles.isNotEmpty()) {
+                                        add("Tasks: ${dailyDigestSummary.completedTaskTitles.joinToString(", ")}")
+                                    }
+                                    if (dailyDigestSummary.expenseHighlights.isNotEmpty()) {
+                                        add("Spend: ${dailyDigestSummary.expenseHighlights.joinToString(", ")}")
+                                    }
+                                }.joinToString(" • "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { showDigestTimePicker = true },
+                                modifier = Modifier.testTag("today_digest_time_button")
+                            ) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(digestTimeLabel)
+                            }
+                            Button(
+                                onClick = onSendDailyDigestNow,
+                                modifier = Modifier.testTag("today_send_digest_now_button")
+                            ) {
+                                Text("Send Digest Now")
                             }
                         }
                     }

@@ -21,13 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Schedule
@@ -76,6 +76,8 @@ import com.example.data.local.TaskEntity
 import com.example.data.local.TaskStepEntity
 import com.example.data.local.TaskTagEntity
 import com.example.data.local.parsedTags
+import com.example.data.repository.MAX_ACTIVE_REMINDERS
+import com.example.data.repository.MAX_ACTIVE_TASKS
 import com.example.data.repository.formatShortTime
 import com.example.data.repository.isSameLocalDay
 import com.example.ui.BreakdownDialogState
@@ -189,7 +191,7 @@ fun TasksRemindersScreen(
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
                     modifier = Modifier.testTag("tab_tasks")
                 ) {
-                    Text("Tasks ($activeTaskCount)")
+                    Text("Tasks ($activeTaskCount/$MAX_ACTIVE_TASKS)")
                 }
                 SegmentedButton(
                     selected = selectedTab == 1,
@@ -197,7 +199,7 @@ fun TasksRemindersScreen(
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
                     modifier = Modifier.testTag("tab_reminders")
                 ) {
-                    Text("Reminders ($activeReminderCount)")
+                    Text("Reminders ($activeReminderCount/$MAX_ACTIVE_REMINDERS)")
                 }
             }
 
@@ -727,7 +729,7 @@ private fun TaskItemCard(
                     modifier = Modifier.testTag("task_edit_meta_${task.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Label,
+                        imageVector = Icons.AutoMirrored.Rounded.Label,
                         contentDescription = "Edit category and tags",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )

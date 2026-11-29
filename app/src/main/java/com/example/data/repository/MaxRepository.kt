@@ -49,6 +49,8 @@ import java.util.UUID
 import kotlin.math.roundToLong
 
 private const val SNAPSHOT_CREATED = "__CREATED__"
+const val MAX_ACTIVE_TASKS = 20
+const val MAX_ACTIVE_REMINDERS = 10
 
 class MaxRepository(
     private val context: Context,
@@ -73,7 +75,8 @@ class MaxRepository(
     val conversationTurnsFlow: Flow<List<ConversationTurnEntity>> = db.conversationDao().observeRecentTurns()
     val memoriesFlow: Flow<List<UserMemoryEntity>> = db.userMemoryDao().observeMemories()
 
-    private fun currentOwnerId(): String = Firebase.auth.currentUser?.uid ?: "guest"
+    private fun currentOwnerId(): String =
+        runCatching { Firebase.auth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() } ?: "guest"
 
     suspend fun getVocabularySnapshot(): List<VocabularyEntity> = withContext(Dispatchers.IO) {
         db.vocabularyDao().getAll()
@@ -251,7 +254,7 @@ class MaxRepository(
 
     suspend fun createTaskCategory(
         name: String,
-        colorHex: Long = 0xFF00ACC1,
+        colorHex: Long = 0xFFD4AF37,
         iconKey: String = "label"
     ): TaskCategoryEntity = withContext(Dispatchers.IO) {
         val clean = name.trim().take(40).ifBlank { "General" }
@@ -314,6 +317,16 @@ class MaxRepository(
     // endregion
 
     // region Tasks
+    suspend fun countOpenTasks(): Int = withContext(Dispatchers.IO) {
+        db.taskDao().getAllNonDeleted().count { it.status != "DONE" && it.status != "ARCHIVED" }
+    }
+
+    suspend fun countActiveReminders(): Int = withContext(Dispatchers.IO) {
+        db.reminderDao().getAllNonDeleted().count {
+            it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED"
+        }
+    }
+
     suspend fun createTask(
         title: String,
         description: String = "",
@@ -998,57 +1011,148 @@ class MaxRepository(
         }
     }
 
+    suspend fun findOpenTaskByQuery(query: String): TaskEntity? = withContext(Dispatchers.IO) {
+        val clean = query.trim().lowercase()
+        val open = db.taskDao().getAllNonDeleted().filter { it.status != "DONE" && it.status != "ARCHIVED" }
+        if (clean.isBlank()) return@withContext open.firstOrNull()
+        open.firstOrNull { it.title.equals(clean, ignoreCase = true) }
+            ?: open.firstOrNull { it.title.contains(clean, ignoreCase = true) || clean.contains(it.title.lowercase()) }
+            ?: run {
+                val qTokens = normalizeTokens(clean)
+                open.maxByOrNull { candidate ->
+                    val cTokens = normalizeTokens(candidate.title)
+                    if (cTokens.isEmpty() || qTokens.isEmpty()) 0 else qTokens.intersect(cTokens).size
+                }?.takeIf { candidate ->
+                    normalizeTokens(candidate.title).intersect(qTokens).isNotEmpty()
+                }
+            }
+    }
+
+    suspend fun findActiveReminderByQuery(query: String): ReminderEntity? = withContext(Dispatchers.IO) {
+        val clean = query.trim().lowercase()
+        val active = db.reminderDao().getAllNonDeleted()
+            .filter { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+            .sortedBy { it.triggerAtUtc }
+        if (clean.isBlank()) return@withContext active.firstOrNull()
+        active.firstOrNull { it.title.equals(clean, ignoreCase = true) }
+            ?: active.firstOrNull { it.title.contains(clean, ignoreCase = true) || clean.contains(it.title.lowercase()) }
+            ?: run {
+                val qTokens = normalizeTokens(clean)
+                active.maxByOrNull { candidate ->
+                    val cTokens = normalizeTokens(candidate.title)
+                    if (cTokens.isEmpty() || qTokens.isEmpty()) 0 else qTokens.intersect(cTokens).size
+                }?.takeIf { candidate ->
+                    normalizeTokens(candidate.title).intersect(qTokens).isNotEmpty()
+                }
+            }
+    }
+
+    suspend fun findUnboughtShoppingByQuery(query: String): ShoppingItemEntity? = withContext(Dispatchers.IO) {
+        val clean = query.trim().lowercase()
+        val unbought = db.shoppingDao().getAllNonDeleted().filter { !it.bought }
+        if (clean.isBlank()) return@withContext unbought.firstOrNull()
+        unbought.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+            ?: unbought.firstOrNull { it.name.contains(clean, ignoreCase = true) || clean.contains(it.name.lowercase()) }
+            ?: run {
+                val qTokens = normalizeTokens(clean)
+                unbought.maxByOrNull { candidate ->
+                    val cTokens = normalizeTokens(candidate.name)
+                    if (cTokens.isEmpty() || qTokens.isEmpty()) 0 else qTokens.intersect(cTokens).size
+                }?.takeIf { candidate ->
+                    normalizeTokens(candidate.name).intersect(qTokens).isNotEmpty()
+                }
+            }
+    }
+
     private suspend fun runSingleProposal(proposal: ProposedAction): ActionOutcomeItem {
         return try {
             when (proposal.toolName) {
                 ToolRegistry.CAPTURE_TASK -> {
-                    val (_, receipt) = createTask(
-                        title = proposal.title,
-                        description = proposal.detail,
-                        priority = proposal.priority,
-                        category = proposal.category,
-                        dueAtUtc = proposal.triggerAtUtc,
-                        followUpTarget = proposal.followUpTarget,
-                        source = "voice"
-                    )
-                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt.summary, ActionOutcomeStatus.SUCCEEDED, receipt.operationId, true)
+                    val openCount = countOpenTasks()
+                    if (openCount >= MAX_ACTIVE_TASKS) {
+                        ActionOutcomeItem(
+                            proposal.proposalId,
+                            proposal.toolName,
+                            "Task limit reached ($MAX_ACTIVE_TASKS/$MAX_ACTIVE_TASKS)",
+                            ActionOutcomeStatus.FAILED,
+                            errorDetail = "You can have up to $MAX_ACTIVE_TASKS active tasks. Complete or delete an open task first."
+                        )
+                    } else {
+                        val (_, receipt) = createTask(
+                            title = proposal.title,
+                            description = proposal.detail,
+                            priority = proposal.priority,
+                            category = proposal.category,
+                            dueAtUtc = proposal.triggerAtUtc,
+                            followUpTarget = proposal.followUpTarget,
+                            source = "voice"
+                        )
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt.summary, ActionOutcomeStatus.SUCCEEDED, receipt.operationId, true)
+                    }
                 }
 
                 ToolRegistry.COMPLETE_TASK -> {
                     val target = if (proposal.targetExistingId != null) {
                         db.taskDao().getById(proposal.targetExistingId)
                     } else {
-                        db.taskDao().getAllNonDeleted().firstOrNull {
-                            it.status != "DONE" && it.title.contains(proposal.title, ignoreCase = true)
-                        }
+                        findOpenTaskByQuery(proposal.title)
                     }
                     if (target == null) {
                         ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Task not found: ${proposal.title}", ActionOutcomeStatus.FAILED, errorDetail = "No matching open task found.")
+                    } else if (target.status == "DONE") {
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Task already completed: ${target.title}", ActionOutcomeStatus.SUCCEEDED)
                     } else {
                         val receipt = toggleTaskDone(target.id)
-                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Task updated", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Task completed: ${target.title}", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
+                    }
+                }
+
+                ToolRegistry.DELETE_TASK -> {
+                    val target = if (proposal.targetExistingId != null) {
+                        db.taskDao().getById(proposal.targetExistingId)
+                    } else {
+                        findOpenTaskByQuery(proposal.title)
+                            ?: db.taskDao().getAllNonDeleted().firstOrNull { it.title.contains(proposal.title, ignoreCase = true) }
+                    }
+                    if (target == null) {
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Task not found: ${proposal.title}", ActionOutcomeStatus.FAILED, errorDetail = "No matching task found to delete.")
+                    } else {
+                        val receipt = softDeleteTask(target.id)
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Deleted task: ${target.title}", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
                     }
                 }
 
                 ToolRegistry.CAPTURE_REMINDER -> {
-                    val trigger = proposal.triggerAtUtc ?: (System.currentTimeMillis() + 60 * 60_000L)
-                    val (_, receipt) = createReminder(
-                        title = proposal.title,
-                        triggerAtUtc = trigger,
-                        recurrenceFreq = proposal.recurrenceFreq,
-                        recurrenceInterval = proposal.recurrenceInterval,
-                        priority = if (proposal.priority == "URGENT") "URGENT" else "NORMAL"
-                    )
-                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt.summary, ActionOutcomeStatus.SUCCEEDED, receipt.operationId, true)
+                    val activeRemCount = countActiveReminders()
+                    if (activeRemCount >= MAX_ACTIVE_REMINDERS) {
+                        ActionOutcomeItem(
+                            proposal.proposalId,
+                            proposal.toolName,
+                            "Reminder limit reached ($MAX_ACTIVE_REMINDERS/$MAX_ACTIVE_REMINDERS)",
+                            ActionOutcomeStatus.FAILED,
+                            errorDetail = "You can have up to $MAX_ACTIVE_REMINDERS active reminders. Complete or delete an active reminder first."
+                        )
+                    } else {
+                        val trigger = proposal.triggerAtUtc ?: (System.currentTimeMillis() + 60 * 60_000L)
+                        val (_, receipt) = createReminder(
+                            title = proposal.title,
+                            triggerAtUtc = trigger,
+                            recurrenceFreq = proposal.recurrenceFreq,
+                            recurrenceInterval = proposal.recurrenceInterval,
+                            priority = if (proposal.priority == "URGENT") "URGENT" else "NORMAL"
+                        )
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt.summary, ActionOutcomeStatus.SUCCEEDED, receipt.operationId, true)
+                    }
                 }
 
                 ToolRegistry.UPDATE_REMINDER -> {
                     val target = if (proposal.targetExistingId != null) {
                         db.reminderDao().getById(proposal.targetExistingId)
                     } else {
-                        db.reminderDao().getAllNonDeleted()
-                            .filter { it.state == "SCHEDULED" || it.state == "SNOOZED" }
-                            .maxByOrNull { it.updatedAtUtc }
+                        findActiveReminderByQuery(proposal.title)
+                            ?: db.reminderDao().getAllNonDeleted()
+                                .filter { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
+                                .maxByOrNull { it.updatedAtUtc }
                     }
                     if (target == null) {
                         ActionOutcomeItem(proposal.proposalId, proposal.toolName, "No active reminder to update", ActionOutcomeStatus.FAILED, errorDetail = "Could not find a recent reminder to modify.")
@@ -1062,6 +1166,50 @@ class MaxRepository(
                         )
                         val receipt = result?.second
                         ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Reminder updated", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
+                    }
+                }
+
+                ToolRegistry.COMPLETE_REMINDER -> {
+                    val target = if (proposal.targetExistingId != null) {
+                        db.reminderDao().getById(proposal.targetExistingId)
+                    } else {
+                        findActiveReminderByQuery(proposal.title)
+                    }
+                    if (target == null) {
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Reminder not found: ${proposal.title}", ActionOutcomeStatus.FAILED, errorDetail = "No active reminder matched.")
+                    } else {
+                        val receipt = markReminderDone(target.id)
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Reminder completed: ${target.title}", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
+                    }
+                }
+
+                ToolRegistry.SNOOZE_REMINDER -> {
+                    val target = if (proposal.targetExistingId != null) {
+                        db.reminderDao().getById(proposal.targetExistingId)
+                    } else {
+                        findActiveReminderByQuery(proposal.title)
+                    }
+                    if (target == null) {
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Reminder not found: ${proposal.title}", ActionOutcomeStatus.FAILED, errorDetail = "No active reminder matched to snooze.")
+                    } else {
+                        val mins = (proposal.durationMinutes ?: 15).coerceIn(1, 1440)
+                        val receipt = snoozeReminder(target.id, mins)
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Snoozed ${target.title} by ${mins}m", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
+                    }
+                }
+
+                ToolRegistry.DELETE_REMINDER -> {
+                    val target = if (proposal.targetExistingId != null) {
+                        db.reminderDao().getById(proposal.targetExistingId)
+                    } else {
+                        findActiveReminderByQuery(proposal.title)
+                            ?: db.reminderDao().getAllNonDeleted().firstOrNull { it.title.contains(proposal.title, ignoreCase = true) }
+                    }
+                    if (target == null) {
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Reminder not found: ${proposal.title}", ActionOutcomeStatus.FAILED, errorDetail = "No matching reminder found to delete.")
+                    } else {
+                        val receipt = softDeleteReminder(target.id)
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt?.summary ?: "Deleted reminder: ${target.title}", ActionOutcomeStatus.SUCCEEDED, receipt?.operationId, true)
                     }
                 }
 
@@ -1098,6 +1246,20 @@ class MaxRepository(
                     ActionOutcomeItem(proposal.proposalId, proposal.toolName, receipt.summary, ActionOutcomeStatus.SUCCEEDED, receipt.operationId, true)
                 }
 
+                ToolRegistry.COMPLETE_SHOPPING_ITEM -> {
+                    val target = if (proposal.targetExistingId != null) {
+                        db.shoppingDao().getById(proposal.targetExistingId)
+                    } else {
+                        findUnboughtShoppingByQuery(proposal.title)
+                    }
+                    if (target == null) {
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Shopping item not found: ${proposal.title}", ActionOutcomeStatus.FAILED, errorDetail = "No matching unbought shopping item.")
+                    } else {
+                        if (!target.bought) toggleShoppingBought(target.id)
+                        ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Marked bought: ${target.name}", ActionOutcomeStatus.SUCCEEDED)
+                    }
+                }
+
                 ToolRegistry.RECORD_EXPENSE -> {
                     val amount = proposal.amountInr ?: 0.0
                     val (_, receipt) = addExpense(
@@ -1125,10 +1287,7 @@ class MaxRepository(
                 }
 
                 ToolRegistry.UNDO_OPERATION -> {
-                    val latest = db.actionReceiptDao().let {
-                        // Find most recent reversible receipt via synchronous query workaround
-                        getLatestReversibleReceipt()
-                    }
+                    val latest = getLatestReversibleReceipt()
                     if (latest == null) {
                         ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Nothing left to undo", ActionOutcomeStatus.FAILED, errorDetail = "No recent reversible action found.")
                     } else {
@@ -1144,6 +1303,10 @@ class MaxRepository(
                     ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Focus timer ready: ${proposal.title.ifBlank { "Deep Focus" }} ($mins min)", ActionOutcomeStatus.SUCCEEDED)
                 }
 
+                ToolRegistry.STOP_FOCUS_SESSION -> {
+                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Stopped active focus timer", ActionOutcomeStatus.SUCCEEDED)
+                }
+
                 ToolRegistry.SEARCH_CONTACT_DIAL -> {
                     ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Searching contacts for \"${proposal.contactQuery.orEmpty()}\"", ActionOutcomeStatus.SUCCEEDED)
                 }
@@ -1154,6 +1317,25 @@ class MaxRepository(
 
                 ToolRegistry.DAILY_OVERVIEW -> {
                     ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Opened Daily Overview", ActionOutcomeStatus.SUCCEEDED)
+                }
+
+                ToolRegistry.SEND_DAILY_DIGEST -> {
+                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Compiled & sent Daily Digest", ActionOutcomeStatus.SUCCEEDED)
+                }
+
+                ToolRegistry.WEB_SEARCH -> {
+                    val query = proposal.detail.ifBlank { proposal.title }
+                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Searching web for \"$query\"", ActionOutcomeStatus.SUCCEEDED)
+                }
+
+                ToolRegistry.GENERATE_IMAGE -> {
+                    val prompt = proposal.detail.ifBlank { proposal.title }
+                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Generating image: \"$prompt\"", ActionOutcomeStatus.SUCCEEDED)
+                }
+
+                ToolRegistry.NAVIGATE_SCREEN -> {
+                    val target = proposal.title.ifBlank { proposal.detail }
+                    ActionOutcomeItem(proposal.proposalId, proposal.toolName, "Opening $target", ActionOutcomeStatus.SUCCEEDED)
                 }
 
                 ToolRegistry.BREAK_DOWN_TASK -> {
@@ -1208,11 +1390,14 @@ class MaxRepository(
                 if (snapshot == SNAPSHOT_CREATED) {
                     db.taskDao().getById(entityId)?.let {
                         db.taskDao().upsert(it.copy(deleted = true, updatedAtUtc = now))
+                        db.taskTagDao().clearCrossRefsForTask(entityId)
                         enqueueOutbox("TASK", entityId, "DELETE")
                     }
                 } else {
                     val restored = jsonToTask(snapshot).copy(updatedAtUtc = now)
                     db.taskDao().upsert(restored)
+                    ensureCategoryExistsInternal(restored.category)
+                    syncTaskTagsInternal(restored.id, restored.parsedTags())
                     enqueueOutbox("TASK", entityId, "UPSERT")
                 }
             }
@@ -1466,15 +1651,37 @@ class MaxRepository(
 
     // region Export & Wipe
     suspend fun exportAllDataAsJson(): String = withContext(Dispatchers.IO) {
+        ensureDefaultCategories()
         val root = JSONObject()
         root.put("exportedAtUtc", System.currentTimeMillis())
         root.put("app", "MAX Personal AI Command Center")
         root.put("tasks", JSONArray(db.taskDao().getAllNonDeleted().map { JSONObject(taskToJson(it)) }))
+        root.put("taskCategories", JSONArray(db.taskCategoryDao().getAllCategories().map {
+            JSONObject().apply {
+                put("id", it.id)
+                put("name", it.name)
+                put("colorHex", it.colorHex)
+                put("iconKey", it.iconKey)
+                put("isDefault", it.isDefault)
+                put("sortOrder", it.sortOrder)
+            }
+        }))
         root.put("reminders", JSONArray(db.reminderDao().getAllNonDeleted().map { JSONObject(reminderToJson(it)) }))
         root.put("notes", JSONArray(db.noteDao().getAllNonDeleted().map { JSONObject(noteToJson(it)) }))
         root.put("ideas", JSONArray(db.ideaDao().getAllNonDeleted().map { JSONObject(ideaToJson(it)) }))
         root.put("shopping", JSONArray(db.shoppingDao().getAllNonDeleted().map { JSONObject(shoppingToJson(it)) }))
         root.put("expenses", JSONArray(db.expenseDao().getAllNonDeleted().map { JSONObject(expenseToJson(it)) }))
+        root.put("focusSessions", JSONArray(db.focusDao().getAllSessions().map {
+            JSONObject().apply {
+                put("id", it.id)
+                put("label", it.label)
+                put("plannedMinutes", it.plannedMinutes)
+                put("completedMinutes", it.completedMinutes)
+                put("status", it.status)
+                put("startedAtUtc", it.startedAtUtc)
+                put("endedAtUtc", it.endedAtUtc)
+            }
+        }))
         root.put("memories", JSONArray(db.userMemoryDao().getAllNonDeleted().map { JSONObject(memoryToJson(it)) }))
         root.put("conversations", JSONArray(db.conversationDao().getAllNonDeleted().map {
             JSONObject().apply {

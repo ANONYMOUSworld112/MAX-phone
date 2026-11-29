@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.core.MaxErrors
 import com.example.core.MaxResult
 import com.example.core.UserSessionContext
@@ -21,7 +22,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
 private const val SEARCH_IMAGE_TAG = "GeminiSearchImage"
-private const val SEARCH_MODEL_NAME = "gemini-4-hydrogen"
+private const val SEARCH_MODEL_NAME = "gemini-3.8-flash"
 private const val IMAGE_MODEL_NAME = "gemini-nano-banana-2.1"
 
 data class WebSource(
@@ -37,8 +38,9 @@ data class GroundedSearchResult(
 )
 
 /**
- * Provides real-time Google Search Grounding (`gemini-4-hydrogen` + `Tool.googleSearch()`)
- * and runtime Image Creation & Editing (`gemini-nano-banana-2.1`) via Firebase AI Logic.
+ * Provides real-time Google Search Grounding (`gemini-3.8-flash` + `Tool.googleSearch()`)
+ * and runtime Image Creation & Editing (`gemini-nano-banana-2.1`) via Firebase AI Logic
+ * or an optional on-device Personal Gemini API Key.
  */
 class GeminiSearchAndImageService {
 
@@ -63,7 +65,9 @@ class GeminiSearchAndImageService {
         memories: List<UserMemoryEntity> = emptyList(),
         recentTurns: List<ConversationTurnEntity> = emptyList(),
         recentIntentSummaries: List<IntentSummary> = emptyList(),
-        userSession: UserSessionContext = UserSessionContext()
+        userSession: UserSessionContext = UserSessionContext(),
+        apiConfig: AiBackendConfig = AiBackendConfig(),
+        userProfilePrompt: String = ""
     ): MaxResult<GroundedSearchResult> {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) {
@@ -71,6 +75,7 @@ class GeminiSearchAndImageService {
         }
 
         val sessionContext = userSession.toAiConversationContext()
+        val profileBlock = if (userProfilePrompt.isBlank()) "" else "\n$userProfilePrompt\n"
 
         val memoryContext = if (memories.isEmpty()) {
             ""
@@ -95,12 +100,29 @@ class GeminiSearchAndImageService {
 
         val prompt = """
             You are MAX, a crisp, accurate personal assistant with live Google Search access.
-            $sessionContext
+            $sessionContext$profileBlock
             Use Google Search grounding to answer with up-to-date, verified facts.
             Keep the answer well-structured, concise, and easy to scan on mobile.
             $memoryContext$intentContext$recentContext
             Question: $cleanQuery
         """.trimIndent()
+
+        if (apiConfig.isCustomKeyActive) {
+            return try {
+                withTimeout(55_000L) {
+                    GeminiDirectApiClient.generateGroundedSearch(
+                        config = apiConfig,
+                        query = cleanQuery,
+                        prompt = prompt
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(SEARCH_IMAGE_TAG, "Direct API search timed out", e)
+                MaxResult.Failure(MaxErrors.aiTimeout())
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
 
         return try {
             val response = withTimeout(60_000L) {
@@ -149,7 +171,8 @@ class GeminiSearchAndImageService {
 
     suspend fun generateImage(
         prompt: String,
-        styleHints: List<UserMemoryEntity> = emptyList()
+        styleHints: List<UserMemoryEntity> = emptyList(),
+        apiConfig: AiBackendConfig = AiBackendConfig()
     ): MaxResult<Bitmap> {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isBlank()) {
@@ -165,6 +188,24 @@ class GeminiSearchAndImageService {
             "$cleanPrompt. Subtle user preference context if relevant: $tasteHint"
         } else {
             cleanPrompt
+        }
+
+        if (apiConfig.isCustomKeyActive) {
+            return try {
+                withTimeout(60_000L) {
+                    GeminiDirectApiClient.generateImage(
+                        config = apiConfig,
+                        prompt = fullPrompt,
+                        sourceBitmap = null,
+                        imageModelName = IMAGE_MODEL_NAME
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(SEARCH_IMAGE_TAG, "Direct API image generation timed out", e)
+                MaxResult.Failure(MaxErrors.aiTimeout())
+            } catch (ce: CancellationException) {
+                throw ce
+            }
         }
 
         return try {
@@ -197,7 +238,8 @@ class GeminiSearchAndImageService {
 
     suspend fun editImage(
         sourceBitmap: Bitmap,
-        instruction: String
+        instruction: String,
+        apiConfig: AiBackendConfig = AiBackendConfig()
     ): MaxResult<Bitmap> {
         val cleanInstruction = instruction.trim()
         if (cleanInstruction.isBlank()) {
@@ -205,6 +247,24 @@ class GeminiSearchAndImageService {
         }
 
         val scaledBitmap = scaleBitmapSafely(sourceBitmap, maxEdgePx = 1280)
+
+        if (apiConfig.isCustomKeyActive) {
+            return try {
+                withTimeout(60_000L) {
+                    GeminiDirectApiClient.generateImage(
+                        config = apiConfig,
+                        prompt = cleanInstruction,
+                        sourceBitmap = scaledBitmap,
+                        imageModelName = IMAGE_MODEL_NAME
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(SEARCH_IMAGE_TAG, "Direct API image editing timed out", e)
+                MaxResult.Failure(MaxErrors.aiTimeout())
+            } catch (ce: CancellationException) {
+                throw ce
+            }
+        }
 
         return try {
             val promptContent = content {
@@ -246,6 +306,6 @@ class GeminiSearchAndImageService {
         val scale = maxEdgePx.toFloat() / maxDim.toFloat()
         val targetW = (w * scale).toInt().coerceAtLeast(1)
         val targetH = (h * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+        return bitmap.scale(targetW, targetH, true)
     }
 }

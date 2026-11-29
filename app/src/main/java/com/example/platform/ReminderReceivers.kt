@@ -18,50 +18,91 @@ import com.example.core.ExecutionKind
 import com.example.core.MaxResult
 import com.example.data.local.ActionReceiptEntity
 import com.example.data.local.MaxDatabase
+import com.example.data.local.SyncOutboxEntity
+import com.example.data.local.UserPreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class ReminderAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val reminderId = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID) ?: return
-        val title = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_TITLE) ?: "MAX Reminder"
-        val priority = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY) ?: "NORMAL"
+        val fallbackTitle = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_TITLE) ?: "MAX Reminder"
+        val fallbackPriority = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_PRIORITY) ?: "NORMAL"
         val requestCode = intent.getIntExtra(ReminderScheduler.EXTRA_REQUEST_CODE, reminderId.hashCode())
 
-        ReminderScheduler.ensureNotificationChannels(context)
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                ReminderScheduler.ensureNotificationChannels(context)
+                val db = MaxDatabase.getInstance(context)
+                val existing = db.reminderDao().getById(reminderId)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
+                // If user already explicitly marked this reminder DONE / SKIPPED / CANCELLED / deleted, stop nagging!
+                if (existing != null && (existing.deleted || existing.state == "DONE" || existing.state == "SKIPPED" || existing.state == "CANCELLED")) {
+                    ReminderScheduler.cancel(context, existing)
+                    return@launch
+                }
+
+                val title = existing?.title ?: fallbackTitle
+                val priority = existing?.priority ?: fallbackPriority
+                val effectiveRequestCode = existing?.notificationRequestCode ?: requestCode
+
+                // Keep reminding every 10 minutes until the user explicitly marks Done, Snoozes, or Skips
+                if (existing != null) {
+                    ReminderScheduler.schedulePersistentFollowUp(context, existing, delayMinutes = 10)
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    return@launch
+                }
+
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val openPending = PendingIntent.getActivity(
+                    context,
+                    effectiveRequestCode,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+                val channelId = if (priority == "URGENT") ReminderScheduler.CHANNEL_URGENT else ReminderScheduler.CHANNEL_REMINDERS
+
+                val publicNotification = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("MAX Persistent Reminder")
+                    .setContentText("Unlock device to confirm completion")
+                    .build()
+
+                val notification = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText("Pending completion — tap Done or tell MAX you completed it")
+                    .setStyle(
+                        NotificationCompat.BigTextStyle().bigText(
+                            "\"$title\" will keep reminding you until you tap Done or tell MAX you completed it."
+                        )
+                    )
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                    .setPublicVersion(publicNotification)
+                    .setContentIntent(openPending)
+                    .setOngoing(true)
+                    .setAutoCancel(false)
+                    .addAction(0, "Done", buildActionIntent(context, reminderId, effectiveRequestCode, ReminderActionReceiver.ACTION_DONE, 1))
+                    .addAction(0, "Snooze 15m", buildActionIntent(context, reminderId, effectiveRequestCode, ReminderActionReceiver.ACTION_SNOOZE, 2))
+                    .addAction(0, "Skip", buildActionIntent(context, reminderId, effectiveRequestCode, ReminderActionReceiver.ACTION_SKIP, 3))
+                    .build()
+
+                NotificationManagerCompat.from(context).notify(effectiveRequestCode, notification)
+            } finally {
+                pendingResult.finish()
+            }
         }
-
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openPending = PendingIntent.getActivity(
-            context,
-            requestCode,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val channelId = if (priority == "URGENT") ReminderScheduler.CHANNEL_URGENT else ReminderScheduler.CHANNEL_REMINDERS
-
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText("MAX reminder — tap Done, Snooze, or Skip")
-            .setPriority(if (priority == "URGENT") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(openPending)
-            .setAutoCancel(true)
-            .addAction(0, "Done", buildActionIntent(context, reminderId, requestCode, ReminderActionReceiver.ACTION_DONE, 1))
-            .addAction(0, "Snooze 15m", buildActionIntent(context, reminderId, requestCode, ReminderActionReceiver.ACTION_SNOOZE, 2))
-            .addAction(0, "Skip", buildActionIntent(context, reminderId, requestCode, ReminderActionReceiver.ACTION_SKIP, 3))
-            .build()
-
-        NotificationManagerCompat.from(context).notify(requestCode, notification)
     }
 
     private fun buildActionIntent(
@@ -131,6 +172,9 @@ class ReminderActionReceiver : BroadcastReceiver() {
                             else -> existing
                         }
                         db.reminderDao().upsert(updated)
+                        db.governanceDao().enqueueOutbox(
+                            SyncOutboxEntity(entityType = "REMINDER", entityId = updated.id, operation = "UPSERT")
+                        )
                         if (updated.state == "SCHEDULED" || updated.state == "SNOOZED") {
                             ReminderScheduler.schedule(context, updated)
                         } else {
@@ -158,6 +202,57 @@ class ReminderActionReceiver : BroadcastReceiver() {
     }
 }
 
+class DailyDigestAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val prefsRepo = UserPreferencesRepository(context)
+                val prefs = prefsRepo.preferencesFlow.first()
+                if (!prefs.dailyDigestEnabled) {
+                    ReminderScheduler.cancelDailyDigest(context)
+                    return@launch
+                }
+
+                val db = MaxDatabase.getInstance(context)
+                val tasks = db.taskDao().getAllNonDeleted()
+                val expenses = db.expenseDao().getAllNonDeleted()
+                val now = System.currentTimeMillis()
+                val summary = ReminderScheduler.compileDailyDigest(tasks = tasks, expenses = expenses, nowUtc = now)
+
+                ReminderScheduler.showDailyDigestNotification(
+                    context = context,
+                    summary = summary,
+                    privateMode = prefs.privateMode
+                )
+                prefsRepo.recordDailyDigestSent(now)
+
+                db.actionReceiptDao().upsert(
+                    ActionReceiptEntity(
+                        toolName = "daily_digest_notification",
+                        targetEntityType = "DIGEST",
+                        targetEntityId = "digest_$now",
+                        summary = "Daily Digest delivered: ${summary.shortSummary}",
+                        status = "SUCCEEDED",
+                        reversible = false
+                    )
+                )
+
+                // Schedule the next day's daily digest alarm at the user's preferred time
+                ReminderScheduler.scheduleDailyDigest(
+                    context = context,
+                    enabled = prefs.dailyDigestEnabled,
+                    hour = prefs.dailyDigestHour,
+                    minute = prefs.dailyDigestMinute,
+                    nowUtc = now + 1_000L
+                )
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
 class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -174,6 +269,14 @@ class ReminderBootReceiver : BroadcastReceiver() {
                 val db = MaxDatabase.getInstance(context)
                 val active = db.reminderDao().getSchedulableReminders()
                 active.forEach { ReminderScheduler.schedule(context, it) }
+
+                val prefs = UserPreferencesRepository(context).preferencesFlow.first()
+                ReminderScheduler.scheduleDailyDigest(
+                    context = context,
+                    enabled = prefs.dailyDigestEnabled,
+                    hour = prefs.dailyDigestHour,
+                    minute = prefs.dailyDigestMinute
+                )
             } finally {
                 pendingResult.finish()
             }

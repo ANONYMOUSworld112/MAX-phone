@@ -24,10 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,14 +58,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import com.example.data.local.ASSISTANT_STYLE_OPTIONS
+import com.example.data.local.RESPONSE_STYLE_OPTIONS
+import com.example.data.local.USER_ROLE_OPTIONS
+
 @Composable
 fun OnboardingScreen(
     isSigningIn: Boolean = false,
     authErrorMessage: String? = null,
+    onSaveProfile: (name: String, role: String, assistantStyle: String, responseStyle: String, primaryGoal: String) -> Unit = { _, _, _, _, _ -> },
     onContinueGoogle: (aiConsent: Boolean) -> Unit,
     onStartGuest: (aiConsent: Boolean) -> Unit
 ) {
     var aiConsent by remember { mutableStateOf(true) }
+    var profileName by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf(USER_ROLE_OPTIONS.first()) }
+    var selectedStyle by remember { mutableStateOf(ASSISTANT_STYLE_OPTIONS.first()) }
+    var selectedResponseStyle by remember { mutableStateOf(RESPONSE_STYLE_OPTIONS.first()) }
+    var primaryGoal by remember { mutableStateOf("") }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -75,7 +90,8 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .imePadding(),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
@@ -159,9 +175,141 @@ fun OnboardingScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Real-time bidirectional voice powered by Gemini Live, synced securely with your Google account.",
+                            text = "Real-time interruptible voice & full app control. Works with or without Google login — bring your own Gemini API key anytime in Settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFB4B4BE)
+                        )
+                    }
+                }
+
+                // Basic Personalization Questions so MAX tailors every answer and tone
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("onboarding_profile_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Quick Setup — Personalize MAX",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Tell MAX a few basics so it interacts the way you prefer and gives smarter answers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = profileName,
+                            onValueChange = { profileName = it.take(40) },
+                            label = { Text("What should MAX call you?") },
+                            placeholder = { Text("e.g., Alex, Priya, Sam") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_name_input")
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Your main role or focus",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                USER_ROLE_OPTIONS.forEach { role ->
+                                    FilterChip(
+                                        selected = selectedRole == role,
+                                        onClick = { selectedRole = role },
+                                        label = { Text(role) },
+                                        modifier = Modifier.testTag("onboarding_role_${role.lowercase().replace(" ", "_")}")
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "How should MAX act & interact with you?",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ASSISTANT_STYLE_OPTIONS.forEach { style ->
+                                    FilterChip(
+                                        selected = selectedStyle == style,
+                                        onClick = { selectedStyle = style },
+                                        label = { Text(style) },
+                                        modifier = Modifier.testTag("onboarding_style_${style.lowercase().replace(" ", "_")}")
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Preferred answer length",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RESPONSE_STYLE_OPTIONS.forEach { resp ->
+                                    FilterChip(
+                                        selected = selectedResponseStyle == resp,
+                                        onClick = { selectedResponseStyle = resp },
+                                        label = { Text(resp) },
+                                        modifier = Modifier.testTag("onboarding_response_${resp.lowercase().replace(" ", "_")}")
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = primaryGoal,
+                            onValueChange = { primaryGoal = it.take(120) },
+                            label = { Text("Main goal right now (optional)") },
+                            placeholder = { Text("e.g., Crack exams, ship my app, manage daily budget") },
+                            maxLines = 2,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_goal_input")
                         )
                     }
                 }
@@ -169,18 +317,18 @@ fun OnboardingScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OnboardingPillarRow(
                         icon = Icons.Rounded.GraphicEq,
-                        title = "Real-time Gemini Live voice",
-                        subtitle = "Speak naturally, interrupt mid-sentence, and hear instant spoken replies on the main screen."
+                        title = "Real-time Gemini Live & Voice Parser",
+                        subtitle = "Speak naturally, interrupt mid-reply, and control every feature in the app by voice."
                     )
                     OnboardingPillarRow(
                         icon = Icons.Rounded.AutoAwesome,
-                        title = "Turns voice into real actions",
-                        subtitle = "Tasks, reminders, notes, ideas, shopping, and INR expenses are saved automatically with Undo."
+                        title = "Up to 20 Tasks & 10 Persistent Reminders",
+                        subtitle = "Tasks and reminders keep reminding you until you explicitly confirm completion by voice or tap."
                     )
                     OnboardingPillarRow(
                         icon = Icons.Rounded.CloudSync,
-                        title = "Sign in with Google",
-                        subtitle = "Personalizes your assistant and syncs your command center securely across devices."
+                        title = "Optional Google Sync or Own API Key",
+                        subtitle = "Sign in with Google only if you want cloud sync, or stay 100% local in Guest Mode with Firebase AI or your own Gemini API key."
                     )
                 }
 
@@ -237,7 +385,10 @@ fun OnboardingScreen(
 
                 // Primary Hero Login with Google CTA
                 Button(
-                    onClick = { onContinueGoogle(aiConsent) },
+                    onClick = {
+                        onSaveProfile(profileName, selectedRole, selectedStyle, selectedResponseStyle, primaryGoal)
+                        onContinueGoogle(aiConsent)
+                    },
                     enabled = !isSigningIn,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -263,19 +414,22 @@ fun OnboardingScreen(
                     }
                 }
 
-                // Secondary local-only fallback so offline/guest usage always remains accessible
+                // Secondary local-only fallback so no Google login is ever required
                 TextButton(
-                    onClick = { onStartGuest(aiConsent) },
+                    onClick = {
+                        onSaveProfile(profileName, selectedRole, selectedStyle, selectedResponseStyle, primaryGoal)
+                        onStartGuest(aiConsent)
+                    },
                     enabled = !isSigningIn,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("onboarding_guest_button")
                 ) {
-                    Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Continue without signing in (Local Guest)",
+                        text = "Continue without Google Login (Local / API Key)",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

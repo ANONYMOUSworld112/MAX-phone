@@ -171,9 +171,12 @@ data class CloudPullBundle(
 class FirestoreSyncRepository(private val db: FirebaseFirestore) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        run {
+            runCatching { com.google.firebase.FirebaseApp.initializeApp(context.applicationContext) }
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }
     )
 
     private fun requireUserId(): String {

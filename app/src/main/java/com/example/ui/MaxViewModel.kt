@@ -36,15 +36,20 @@ import com.example.data.local.UserMemoryEntity
 import com.example.data.local.UserPreferences
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.local.VocabularyEntity
+import com.example.data.remote.AiBackendConfig
 import com.example.data.remote.ConversationContextHint
+import com.example.data.remote.DEFAULT_GEMINI_MODEL
 import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.remote.GeminiCommandInterpreter
+import com.example.data.remote.GeminiDirectApiClient
 import com.example.data.remote.GeminiLiveConnectionState
 import com.example.data.remote.GeminiLiveController
 import com.example.data.remote.GeminiLiveUiState
 import com.example.data.remote.GeminiSearchAndImageService
 import com.example.data.remote.GoogleAuthHelper
 import com.example.data.remote.GroundedSearchResult
+import com.example.data.repository.MAX_ACTIVE_REMINDERS
+import com.example.data.repository.MAX_ACTIVE_TASKS
 import com.example.data.repository.MaxRepository
 import com.example.data.repository.formatInr
 import com.example.platform.ContactCandidate
@@ -66,6 +71,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -175,6 +181,13 @@ sealed interface WebSearchUiState {
     data class Error(val query: String, val message: String) : WebSearchUiState
 }
 
+sealed interface ApiKeyTestState {
+    data object Idle : ApiKeyTestState
+    data object Testing : ApiKeyTestState
+    data class Success(val message: String) : ApiKeyTestState
+    data class Error(val message: String) : ApiKeyTestState
+}
+
 data class ImageStudioUiState(
     val mode: String = "CREATE", // CREATE or EDIT
     val prompt: String = "",
@@ -280,6 +293,10 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
     private val liveController = GeminiLiveController(
         scope = viewModelScope,
+        speechController = speechController,
+        getAiBackendConfig = { currentAiBackendConfig() },
+        getActiveAppStateSnapshot = { buildLiveAppStateSnapshot() },
+        getHandsFreeBargeInEnabled = { preferences.value.liveHandsFreeBargeIn },
         onToolCall = { toolName, args -> executeLiveToolCall(toolName, args) },
         onTurnPersisted = { sessionId, speaker, text ->
             recordConversationTurn(sessionId, speaker.name, text, "live")
@@ -363,12 +380,14 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _tasksSubFilter = MutableStateFlow("OPEN") // OPEN, DONE, TIMELINE, ALL
     val tasksSubFilter: StateFlow<String> = _tasksSubFilter.asStateFlow()
 
+    private val _apiKeyTestState = MutableStateFlow<ApiKeyTestState>(ApiKeyTestState.Idle)
+    val apiKeyTestState: StateFlow<ApiKeyTestState> = _apiKeyTestState.asStateFlow()
+
     private var contextHint: ConversationContextHint? = null
     private var focusTickerJob: Job? = null
     private var activityMonitorJob: Job? = null
     private var lastSyncedUid: String? = null
     private val remindedActivityKeys = mutableSetOf<String>()
-    private val autoCompletedActivityKeys = mutableSetOf<String>()
     private var turnsSinceLastReflection: Int = 0
     private val textSessionId: String = java.util.UUID.randomUUID().toString()
 
@@ -376,6 +395,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.ensureDefaultCategories()
             repository.reconcileAllReminders()
+            val prefs = prefsRepo.preferencesFlow.first()
+            ReminderScheduler.scheduleDailyDigest(
+                context = getApplication(),
+                enabled = prefs.dailyDigestEnabled,
+                hour = prefs.dailyDigestHour,
+                minute = prefs.dailyDigestMinute
+            )
         }
         observeFirebaseAuthSession()
         startActivityMonitorLoop()
@@ -440,11 +466,174 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    // region Onboarding & Settings
-    fun completeOnboarding(aiConsent: Boolean) {
+    // region Onboarding, User Profile, API Key & Settings
+    fun completeOnboarding(
+        aiConsent: Boolean,
+        profileName: String = "",
+        profileRole: String = "",
+        profileAssistantStyle: String = "Friendly & Encouraging",
+        profileResponseStyle: String = "Balanced",
+        profilePrimaryGoal: String = ""
+    ) {
         viewModelScope.launch {
+            if (profileName.isNotBlank() || profileRole.isNotBlank() || profilePrimaryGoal.isNotBlank() ||
+                profileAssistantStyle != "Friendly & Encouraging" || profileResponseStyle != "Balanced"
+            ) {
+                saveUserProfileInternal(
+                    name = profileName,
+                    role = profileRole,
+                    assistantStyle = profileAssistantStyle,
+                    responseStyle = profileResponseStyle,
+                    primaryGoal = profilePrimaryGoal
+                )
+            }
             prefsRepo.completeOnboarding(aiConsent)
         }
+    }
+
+    fun saveUserProfile(
+        name: String,
+        role: String,
+        assistantStyle: String,
+        responseStyle: String,
+        primaryGoal: String
+    ) {
+        viewModelScope.launch {
+            saveUserProfileInternal(name, role, assistantStyle, responseStyle, primaryGoal)
+            _bannerEvents.tryEmit(UiBannerEvent("Personalization saved! MAX will tailor every reply to your style."))
+        }
+    }
+
+    private suspend fun saveUserProfileInternal(
+        name: String,
+        role: String,
+        assistantStyle: String,
+        responseStyle: String,
+        primaryGoal: String
+    ) {
+        prefsRepo.saveUserProfile(
+            name = name,
+            role = role,
+            assistantStyle = assistantStyle,
+            responseStyle = responseStyle,
+            primaryGoal = primaryGoal
+        )
+        // Also seed key facts into AI Memory so reflection & Vault stay aware of user preferences
+        if (name.isNotBlank()) {
+            repository.upsertOrReinforceMemory(
+                category = "CONTEXT",
+                fact = "User prefers to be addressed as ${name.trim()}",
+                evidenceSummary = "Set in Personalization Profile",
+                confidence = 1.0
+            )
+        }
+        if (role.isNotBlank()) {
+            repository.upsertOrReinforceMemory(
+                category = "CONTEXT",
+                fact = "User role / focus area: ${role.trim()}",
+                evidenceSummary = "Set in Personalization Profile",
+                confidence = 1.0
+            )
+        }
+        if (assistantStyle.isNotBlank()) {
+            repository.upsertOrReinforceMemory(
+                category = "STYLE",
+                fact = "Preferred assistant style: ${assistantStyle.trim()} (${responseStyle.trim().ifBlank { "Balanced" }} responses)",
+                evidenceSummary = "Set in Personalization Profile",
+                confidence = 1.0
+            )
+        }
+        if (primaryGoal.isNotBlank()) {
+            repository.upsertOrReinforceMemory(
+                category = "GOAL",
+                fact = "Current primary goal: ${primaryGoal.trim()}",
+                evidenceSummary = "Set in Personalization Profile",
+                confidence = 1.0
+            )
+        }
+    }
+
+    fun currentAiBackendConfig(): AiBackendConfig {
+        val prefs = preferences.value
+        val localKey = prefsRepo.getCustomApiKey()
+        return AiBackendConfig(
+            useCustomApiKey = prefs.useCustomApiKey && localKey.isNotBlank(),
+            apiKey = localKey,
+            modelName = prefs.customGeminiModel.ifBlank { DEFAULT_GEMINI_MODEL }
+        )
+    }
+
+    fun saveAndTestCustomApiKey(apiKey: String, modelName: String, enableCustomKey: Boolean) {
+        viewModelScope.launch {
+            val cleanKey = apiKey.trim().ifBlank { prefsRepo.getCustomApiKey() }
+            if (cleanKey.isBlank()) {
+                _apiKeyTestState.value = ApiKeyTestState.Error("Enter your Gemini API key first.")
+                return@launch
+            }
+            val safeModel = modelName.trim().ifBlank { DEFAULT_GEMINI_MODEL }
+            if (!capabilities.isOnline()) {
+                prefsRepo.saveCustomApiKey(cleanKey, safeModel, enableCustomKey)
+                val msg = "API key saved locally for $safeModel (offline — will verify on next request)."
+                _apiKeyTestState.value = ApiKeyTestState.Success(msg)
+                _bannerEvents.tryEmit(UiBannerEvent(msg))
+                return@launch
+            }
+
+            _apiKeyTestState.value = ApiKeyTestState.Testing
+            val testConfig = AiBackendConfig(
+                useCustomApiKey = true,
+                apiKey = cleanKey,
+                modelName = safeModel
+            )
+            when (val res = GeminiDirectApiClient.verifyApiKey(testConfig)) {
+                is MaxResult.Success -> {
+                    prefsRepo.saveCustomApiKey(cleanKey, safeModel, enableCustomKey)
+                    _apiKeyTestState.value = ApiKeyTestState.Success(res.data)
+                    _bannerEvents.tryEmit(UiBannerEvent("Personal Gemini API key verified & saved locally."))
+                }
+                is MaxResult.Failure -> {
+                    _apiKeyTestState.value = ApiKeyTestState.Error(res.error.userMessage)
+                    _bannerEvents.tryEmit(UiBannerEvent(res.error.userMessage))
+                }
+            }
+        }
+    }
+
+    fun setUseCustomApiKey(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setUseCustomApiKey(enabled)
+        _bannerEvents.tryEmit(
+            UiBannerEvent(
+                if (enabled && prefsRepo.getCustomApiKey().isNotBlank()) {
+                    "Switched AI engine to your Personal Gemini API Key (no Google login required)."
+                } else {
+                    "Switched AI engine to built-in keyless Firebase AI."
+                }
+            )
+        )
+    }
+
+    fun setCustomGeminiModel(modelName: String) = viewModelScope.launch {
+        prefsRepo.setCustomGeminiModel(modelName)
+    }
+
+    fun clearCustomApiKey() = viewModelScope.launch {
+        prefsRepo.clearCustomApiKey()
+        _apiKeyTestState.value = ApiKeyTestState.Idle
+        _bannerEvents.tryEmit(UiBannerEvent("Personal Gemini API key removed from this device."))
+    }
+
+    fun setLiveHandsFreeBargeIn(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setLiveHandsFreeBargeIn(enabled)
+        _bannerEvents.tryEmit(
+            UiBannerEvent(
+                if (enabled) "Headset hands-free barge-in enabled (auto-muted on loudspeaker to prevent echo)."
+                else "Hands-free barge-in disabled — tap Voice Orb or Interrupt anytime."
+            )
+        )
+    }
+
+    fun clearApiKeyTestState() {
+        _apiKeyTestState.value = ApiKeyTestState.Idle
     }
 
     fun setAiConsent(granted: Boolean) = viewModelScope.launch { prefsRepo.setAiConsent(granted) }
@@ -455,6 +644,70 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     fun setTtsFeedback(enabled: Boolean) = viewModelScope.launch { prefsRepo.setTtsFeedback(enabled) }
     fun setQuietHours(enabled: Boolean) = viewModelScope.launch { prefsRepo.setQuietHours(enabled) }
     fun setThemePreference(pref: ThemePreference) = viewModelScope.launch { prefsRepo.setThemePreference(pref) }
+
+    fun setDailyDigestEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setDailyDigestEnabled(enabled)
+        val current = prefsRepo.preferencesFlow.first()
+        ReminderScheduler.scheduleDailyDigest(
+            context = getApplication(),
+            enabled = enabled,
+            hour = current.dailyDigestHour,
+            minute = current.dailyDigestMinute
+        )
+        val timeLabel = com.example.data.local.formatDigestTimeLabel(current.dailyDigestHour, current.dailyDigestMinute)
+        _bannerEvents.tryEmit(
+            UiBannerEvent(
+                if (enabled) "Daily Digest scheduled for $timeLabel every day."
+                else "Daily Digest notifications paused."
+            )
+        )
+    }
+
+    fun setDailyDigestTime(hour: Int, minute: Int) = viewModelScope.launch {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        prefsRepo.setDailyDigestTime(safeHour, safeMinute)
+        ReminderScheduler.scheduleDailyDigest(
+            context = getApplication(),
+            enabled = true,
+            hour = safeHour,
+            minute = safeMinute
+        )
+        val timeLabel = com.example.data.local.formatDigestTimeLabel(safeHour, safeMinute)
+        _bannerEvents.tryEmit(UiBannerEvent("Daily Digest delivery time set to $timeLabel."))
+    }
+
+    fun sendDailyDigestNow() = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val summary = ReminderScheduler.compileDailyDigest(
+            tasks = tasks.value,
+            expenses = expenses.value,
+            nowUtc = now
+        )
+        val delivered = ReminderScheduler.showDailyDigestNotification(
+            context = getApplication(),
+            summary = summary,
+            privateMode = preferences.value.privateMode
+        )
+        prefsRepo.recordDailyDigestSent(now)
+        db.actionReceiptDao().upsert(
+            ActionReceiptEntity(
+                toolName = "daily_digest_notification",
+                targetEntityType = "DIGEST",
+                targetEntityId = "digest_$now",
+                summary = "Daily Digest compiled: ${summary.shortSummary}",
+                status = "SUCCEEDED",
+                reversible = false
+            )
+        )
+        val msg = if (delivered) {
+            "Daily Digest notification sent: ${summary.shortSummary}"
+        } else {
+            "Daily Digest compiled (${summary.shortSummary}). Enable notifications in Settings to receive system alerts."
+        }
+        _bannerEvents.tryEmit(UiBannerEvent(msg))
+        speakIfAllowed("Here is your daily digest: ${summary.shortSummary}")
+    }
 
     fun onAuthStateChanged(triggerSync: Boolean = true) {
         val user = Firebase.auth.currentUser
@@ -540,7 +793,8 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 vocabulary = vocab,
                 memories = learnedMemories,
                 recentTurns = recentTurns,
-                recentIntentSummaries = recentIntents
+                recentIntentSummaries = recentIntents,
+                userProfilePrompt = preferences.value.buildAiProfilePromptBlock()
             )
         }
     }
@@ -563,9 +817,14 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         liveController.clearTranscripts()
     }
 
+    fun interruptGeminiLive() {
+        speechController.stopSpeaking()
+        liveController.interruptAndListenNow()
+    }
+
     fun switchLiveToListening() {
         speechController.stopSpeaking()
-        liveController.switchToListeningMode()
+        liveController.interruptAndListenNow()
     }
 
     fun speakActivityBriefing() {
@@ -613,43 +872,231 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun buildLiveAppStateSnapshot(): String {
+        val now = System.currentTimeMillis()
+        val openTasks = tasks.value.filter { it.status != "DONE" && it.status != "ARCHIVED" }
+        val activeReminders = reminders.value.filter {
+            it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED"
+        }
+        val unboughtShopping = shoppingItems.value.filter { !it.bought }
+        val focus = _focusState.value
+        return buildString {
+            appendLine("Active Tasks (${openTasks.size}/$MAX_ACTIVE_TASKS):")
+            if (openTasks.isEmpty()) {
+                appendLine("- None")
+            } else {
+                openTasks.take(MAX_ACTIVE_TASKS).forEach { t ->
+                    val overdueTag = if (t.dueAtUtc != null && t.dueAtUtc <= now) " [OVERDUE - waiting for user confirmation]" else ""
+                    appendLine("- [id=${t.id}] ${t.title} (${t.category}, ${t.priority})$overdueTag")
+                }
+            }
+            appendLine("Active Reminders (${activeReminders.size}/$MAX_ACTIVE_REMINDERS):")
+            if (activeReminders.isEmpty()) {
+                appendLine("- None")
+            } else {
+                activeReminders.take(MAX_ACTIVE_REMINDERS).forEach { r ->
+                    val overdueTag = if (r.triggerAtUtc <= now) " [OVERDUE - keep reminding until user confirms done]" else ""
+                    appendLine("- [id=${r.id}] ${r.title} (${com.example.data.repository.formatShortTime(r.triggerAtUtc)})$overdueTag")
+                }
+            }
+            if (unboughtShopping.isNotEmpty()) {
+                appendLine("Shopping to buy (${unboughtShopping.size}): ${unboughtShopping.take(8).joinToString(", ") { it.name }}")
+            }
+            if (focus.isRunning) {
+                appendLine("Active Focus Timer: \"${focus.label}\" (${focus.remainingSeconds / 60}m left)")
+            }
+            val totalSpend = formatInr(expenses.value.sumOf { it.amountMinorUnits })
+            append("Total logged expenses: $totalSpend")
+        }
+    }
+
+    private fun navigateToScreenByVoice(rawScreen: String): String {
+        val normalized = rawScreen.trim().lowercase()
+        return when {
+            normalized.contains("setting") || normalized.contains("api") || normalized.contains("profile") || normalized.contains("privacy") -> {
+                _navigationRequests.tryEmit(ROUTE_SETTINGS)
+                "Opened Privacy & Settings."
+            }
+            normalized.contains("today") || normalized.contains("digest") || normalized.contains("summary") -> {
+                _navigationRequests.tryEmit(ROUTE_TODAY)
+                "Opened Today overview."
+            }
+            normalized.contains("task") || normalized.contains("reminder") || normalized.contains("history") -> {
+                _navigationRequests.tryEmit(ROUTE_TASKS)
+                "Opened Tasks & Reminders."
+            }
+            normalized.contains("vault") || normalized.contains("note") || normalized.contains("idea") || normalized.contains("memory") -> {
+                when {
+                    normalized.contains("idea") -> _selectedVaultTab.value = 1
+                    normalized.contains("note") -> _selectedVaultTab.value = 2
+                    normalized.contains("vocab") -> _selectedVaultTab.value = 3
+                    else -> _selectedVaultTab.value = 0
+                }
+                _navigationRequests.tryEmit(ROUTE_VAULT)
+                "Opened Vault."
+            }
+            normalized.contains("search") || normalized.contains("web") -> {
+                _selectedToolsTab.value = 0
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened Google Search tool."
+            }
+            normalized.contains("image") || normalized.contains("studio") || normalized.contains("photo") -> {
+                _selectedToolsTab.value = 1
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened AI Image Studio."
+            }
+            normalized.contains("shop") -> {
+                _selectedToolsTab.value = 2
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened Shopping list."
+            }
+            normalized.contains("expense") || normalized.contains("money") || normalized.contains("spend") -> {
+                _selectedToolsTab.value = 3
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened Expenses."
+            }
+            normalized.contains("focus") || normalized.contains("pomodoro") || normalized.contains("timer") -> {
+                _selectedToolsTab.value = 4
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened Focus Timer."
+            }
+            normalized.contains("dial") || normalized.contains("call") || normalized.contains("contact") -> {
+                _selectedToolsTab.value = 5
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened Dialer."
+            }
+            normalized.contains("tool") -> {
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                "Opened Tools."
+            }
+            else -> {
+                _navigationRequests.tryEmit(ROUTE_COMMAND)
+                "Returned to Live command center."
+            }
+        }
+    }
+
     private suspend fun executeLiveToolCall(toolName: String, args: Map<String, String>): Pair<String, String?> {
         var recordedEntityId: String? = null
         val res: Pair<String, String?> = when (toolName) {
             "create_task" -> {
-                val title = args["title"].orEmpty().ifBlank { "Untitled task" }
-                val priority = args["priority"]?.uppercase()?.takeIf { it in listOf("LOW", "NORMAL", "HIGH", "URGENT") } ?: "NORMAL"
-                val category = args["category"].orEmpty().ifBlank { "Personal" }
-                val tags = args["tags"].orEmpty()
-                    .takeIf { it.isNotBlank() && it != "null" }
-                    ?.split(",")
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
-                val followUp = args["followUpTarget"]?.takeIf { it.isNotBlank() && it != "null" }
-                val (task, receipt) = repository.createTask(
-                    title = title,
-                    priority = priority,
-                    category = category,
-                    followUpTarget = followUp,
-                    source = "voice",
-                    tags = tags
-                )
-                recordedEntityId = task.id
-                receipt.summary to receipt.operationId
+                val currentOpen = repository.countOpenTasks()
+                if (currentOpen >= MAX_ACTIVE_TASKS) {
+                    "You already have $currentOpen/$MAX_ACTIVE_TASKS active tasks. Complete or delete a task before adding a new one." to null
+                } else {
+                    val title = args["title"].orEmpty().ifBlank { "Untitled task" }
+                    val priority = args["priority"]?.uppercase()?.takeIf { it in listOf("LOW", "NORMAL", "HIGH", "URGENT") } ?: "NORMAL"
+                    val category = args["category"].orEmpty().ifBlank { "Personal" }
+                    val tags = args["tags"].orEmpty()
+                        .takeIf { it.isNotBlank() && it != "null" }
+                        ?.split(",")
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotBlank() }
+                        .orEmpty()
+                    val followUp = args["followUpTarget"]?.takeIf { it.isNotBlank() && it != "null" }
+                    val (task, receipt) = repository.createTask(
+                        title = title,
+                        priority = priority,
+                        category = category,
+                        followUpTarget = followUp,
+                        source = "voice",
+                        tags = tags
+                    )
+                    recordedEntityId = task.id
+                    receipt.summary to receipt.operationId
+                }
+            }
+            "complete_task" -> {
+                val query = args["query"].orEmpty().ifBlank { args["title"].orEmpty() }.trim()
+                val match = repository.findOpenTaskByQuery(query)
+                if (match == null) {
+                    "I couldn't find an active task matching \"$query\"." to null
+                } else {
+                    val receipt = repository.toggleTaskDone(match.id)
+                    recordedEntityId = match.id
+                    recordCompletedActivity(
+                        id = match.id,
+                        kind = MonitoredActivityKind.TASK,
+                        title = match.title,
+                        message = "Confirmed complete! Task \"${match.title}\" marked DONE.",
+                        undoOperationId = receipt?.operationId,
+                        speak = false,
+                        notify = false
+                    )
+                    "Completed task: ${match.title}" to receipt?.operationId
+                }
+            }
+            "delete_task" -> {
+                val query = args["query"].orEmpty().ifBlank { args["title"].orEmpty() }.trim()
+                val match = repository.findOpenTaskByQuery(query)
+                if (match == null) {
+                    "I couldn't find an active task matching \"$query\" to delete." to null
+                } else {
+                    val receipt = repository.softDeleteTask(match.id)
+                    recordedEntityId = match.id
+                    (receipt?.summary ?: "Deleted task: ${match.title}") to receipt?.operationId
+                }
             }
             "create_reminder" -> {
-                val title = args["title"].orEmpty().ifBlank { "Reminder" }
-                val mins = args["minutesFromNow"]?.toIntOrNull()?.coerceIn(1, 43_200) ?: 60
-                val freq = args["recurrenceFreq"]?.uppercase()?.takeIf { it in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY") } ?: "NONE"
-                val (reminder, receipt) = repository.createReminder(
-                    title = title,
-                    triggerAtUtc = System.currentTimeMillis() + mins * 60_000L,
-                    recurrenceFreq = freq,
-                    recurrenceInterval = if (freq == "NONE") 0 else 1
-                )
-                recordedEntityId = reminder.id
-                receipt.summary to receipt.operationId
+                val currentActive = repository.countActiveReminders()
+                if (currentActive >= MAX_ACTIVE_REMINDERS) {
+                    "You already have $currentActive/$MAX_ACTIVE_REMINDERS active reminders. Complete or delete a reminder before adding a new one." to null
+                } else {
+                    val title = args["title"].orEmpty().ifBlank { "Reminder" }
+                    val mins = args["minutesFromNow"]?.toIntOrNull()?.coerceIn(1, 43_200) ?: 60
+                    val freq = args["recurrenceFreq"]?.uppercase()?.takeIf { it in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY") } ?: "NONE"
+                    val (reminder, receipt) = repository.createReminder(
+                        title = title,
+                        triggerAtUtc = System.currentTimeMillis() + mins * 60_000L,
+                        recurrenceFreq = freq,
+                        recurrenceInterval = if (freq == "NONE") 0 else 1
+                    )
+                    recordedEntityId = reminder.id
+                    receipt.summary to receipt.operationId
+                }
+            }
+            "complete_reminder" -> {
+                val query = args["query"].orEmpty().ifBlank { args["title"].orEmpty() }.trim()
+                val match = repository.findActiveReminderByQuery(query)
+                if (match == null) {
+                    "I couldn't find an active reminder matching \"$query\"." to null
+                } else {
+                    val receipt = repository.markReminderDone(match.id)
+                    recordedEntityId = match.id
+                    recordCompletedActivity(
+                        id = match.id,
+                        kind = MonitoredActivityKind.REMINDER,
+                        title = match.title,
+                        message = "Confirmed complete! Reminder \"${match.title}\" marked DONE.",
+                        undoOperationId = receipt?.operationId,
+                        speak = false,
+                        notify = false
+                    )
+                    "Completed reminder: ${match.title}" to receipt?.operationId
+                }
+            }
+            "snooze_reminder" -> {
+                val query = args["query"].orEmpty().ifBlank { args["title"].orEmpty() }.trim()
+                val mins = args["minutes"]?.toIntOrNull()?.coerceIn(1, 1440) ?: 15
+                val match = repository.findActiveReminderByQuery(query)
+                if (match == null) {
+                    "I couldn't find an active reminder matching \"$query\" to snooze." to null
+                } else {
+                    val receipt = repository.snoozeReminder(match.id, mins)
+                    recordedEntityId = match.id
+                    (receipt?.summary ?: "Snoozed \"${match.title}\" by $mins min.") to receipt?.operationId
+                }
+            }
+            "delete_reminder" -> {
+                val query = args["query"].orEmpty().ifBlank { args["title"].orEmpty() }.trim()
+                val match = repository.findActiveReminderByQuery(query)
+                if (match == null) {
+                    "I couldn't find an active reminder matching \"$query\" to delete." to null
+                } else {
+                    val receipt = repository.softDeleteReminder(match.id)
+                    recordedEntityId = match.id
+                    (receipt?.summary ?: "Deleted reminder: ${match.title}") to receipt?.operationId
+                }
             }
             "add_shopping_item" -> {
                 val name = args["name"].orEmpty().ifBlank { "Item" }
@@ -657,6 +1104,17 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 val (item, receipt) = repository.addShoppingItem(name = name, quantity = qty)
                 recordedEntityId = item.id
                 receipt.summary to receipt.operationId
+            }
+            "complete_shopping_item" -> {
+                val query = args["query"].orEmpty().ifBlank { args["name"].orEmpty() }.trim()
+                val match = repository.findUnboughtShoppingByQuery(query)
+                if (match == null) {
+                    "I couldn't find an unbought shopping item matching \"$query\"." to null
+                } else {
+                    repository.toggleShoppingBought(match.id)
+                    recordedEntityId = match.id
+                    "Checked off shopping item: ${match.name}" to null
+                }
             }
             "log_expense" -> {
                 val amount = args["amountInr"]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
@@ -685,10 +1143,10 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 receipt.summary to receipt.operationId
             }
             "get_daily_summary" -> {
-                val openTasks = tasks.value.count { it.status != "DONE" }
-                val activeRem = reminders.value.count { it.state == "SCHEDULED" || it.state == "SNOOZED" }
+                val openTasks = tasks.value.count { it.status != "DONE" && it.status != "ARCHIVED" }
+                val activeRem = reminders.value.count { it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED" }
                 val totalSpend = formatInr(expenses.value.sumOf { it.amountMinorUnits })
-                "You have $openTasks open tasks, $activeRem active reminders, and $totalSpend in logged expenses." to null
+                "You have $openTasks/$MAX_ACTIVE_TASKS active tasks, $activeRem/$MAX_ACTIVE_REMINDERS active reminders, and $totalSpend in logged expenses." to null
             }
             "remember_about_user" -> {
                 val category = args["category"]?.uppercase()
@@ -716,7 +1174,15 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     val learned = repository.getMemoriesSnapshot()
                     val recent = repository.getRecentConversationTurns(6)
                     val recentIntents = intentHistoryManager.getRecentSummariesSnapshot(_userSession.value.uid, 6)
-                    when (val searchRes = searchAndImageService.groundedSearch(query, learned, recent, recentIntents, _userSession.value)) {
+                    when (val searchRes = searchAndImageService.groundedSearch(
+                        query = query,
+                        memories = learned,
+                        recentTurns = recent,
+                        recentIntentSummaries = recentIntents,
+                        userSession = _userSession.value,
+                        apiConfig = currentAiBackendConfig(),
+                        userProfilePrompt = preferences.value.buildAiProfilePromptBlock()
+                    )) {
                         is MaxResult.Success -> {
                             val data = searchRes.data
                             _webSearchState.value = WebSearchUiState.Result(data)
@@ -733,13 +1199,72 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            "generate_image" -> {
+                val prompt = args["prompt"].orEmpty().trim()
+                if (prompt.isBlank()) {
+                    "Please describe the image you want to create." to null
+                } else {
+                    _imageStudioState.value = _imageStudioState.value.copy(
+                        mode = "CREATE",
+                        prompt = prompt,
+                        errorMessage = null
+                    )
+                    _selectedToolsTab.value = 1
+                    _navigationRequests.tryEmit(ROUTE_TOOLS)
+                    runImageStudioAction()
+                    "Opened AI Image Studio and started generating \"$prompt\"." to null
+                }
+            }
             "start_focus_session" -> {
                 val label = args["label"].orEmpty().ifBlank { "Deep Focus" }
                 val mins = args["durationMinutes"]?.toIntOrNull()?.coerceIn(1, 180) ?: 25
                 startFocusTimer(label = label, minutes = mins, phase = PomodoroPhase.FOCUS)
                 _selectedToolsTab.value = 4
-                _navigationRequests.tryEmit("tools")
+                _navigationRequests.tryEmit(ROUTE_TOOLS)
                 "Started ${mins}-minute Pomodoro focus session \"$label\"." to null
+            }
+            "stop_focus_session" -> {
+                val activeLabel = _focusState.value.label
+                if (_focusState.value.isRunning) {
+                    resetFocusTimer()
+                    "Stopped focus session \"$activeLabel\"." to null
+                } else {
+                    "No focus timer is currently running." to null
+                }
+            }
+            "send_daily_digest" -> {
+                sendDailyDigestNow()
+                "Compiled and delivered your Daily Digest notification." to null
+            }
+            "search_saved_items" -> {
+                val query = args["query"].orEmpty().trim()
+                _vaultSearchPrefill.value = query
+                _navigationRequests.tryEmit(ROUTE_VAULT)
+                "Opened Vault search for \"$query\"." to null
+            }
+            "search_contact_dial" -> {
+                val query = args["contactQuery"].orEmpty().ifBlank { args["query"].orEmpty() }.trim()
+                if (query.isBlank()) {
+                    "Tell me the contact name you want to dial." to null
+                } else {
+                    searchContactsForDial(query)
+                    "Searching contacts for \"$query\" so you can confirm dialing." to null
+                }
+            }
+            "navigate_screen" -> {
+                val target = args["screen"].orEmpty().ifBlank { args["target"].orEmpty() }
+                navigateToScreenByVoice(target) to null
+            }
+            "undo_operation" -> {
+                val latestUndoable = receipts.value.firstOrNull { it.reversible && it.status != "UNDONE" }
+                if (latestUndoable == null) {
+                    "There is no recent action available to undo." to null
+                } else {
+                    when (val undoRes = repository.undoOperation(latestUndoable.operationId)) {
+                        is MaxResult.Success -> undoRes.data to null
+                        is MaxResult.Failure -> undoRes.error.userMessage to null
+                    }
+                }
             }
             else -> "Unsupported tool $toolName blocked by MAX." to null
         }
@@ -782,11 +1307,45 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startVoiceCapture() {
+        if (liveState.value.connectionState != GeminiLiveConnectionState.IDLE) {
+            liveController.stopLiveSession()
+        }
+        speechController.stopSpeaking()
         speechController.clearError()
         _commandStage.value = CommandStage.Listening
-        speechController.startListening { transcript ->
-            _commandInputText.value = transcript
-            submitCommand(transcript)
+        speechController.startListening(
+            onPartialResult = { partial ->
+                if (partial.isNotBlank()) {
+                    _commandInputText.value = partial
+                }
+            },
+            onFinalResult = { transcript ->
+                val cleaned = transcript.trim()
+                if (cleaned.isNotBlank()) {
+                    _commandInputText.value = cleaned
+                    submitCommand(cleaned, source = "voice")
+                } else if (_commandStage.value is CommandStage.Listening) {
+                    _commandStage.value = CommandStage.Idle
+                }
+            },
+            onError = { _, errMsg ->
+                if (_commandStage.value is CommandStage.Listening) {
+                    _commandStage.value = CommandStage.Idle
+                    _bannerEvents.tryEmit(UiBannerEvent(errMsg))
+                }
+            },
+            onEnded = {
+                if (_commandStage.value is CommandStage.Listening) {
+                    _commandStage.value = CommandStage.Idle
+                }
+            }
+        )
+    }
+
+    fun cancelVoiceCapture() {
+        speechController.stopListening()
+        if (_commandStage.value is CommandStage.Listening) {
+            _commandStage.value = CommandStage.Idle
         }
     }
 
@@ -804,10 +1363,11 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         _bannerEvents.tryEmit(UiBannerEvent("Stopped."))
     }
 
-    fun submitCommand(rawInput: String = _commandInputText.value) {
+    fun submitCommand(rawInput: String = _commandInputText.value, source: String = "text") {
         val utterance = rawInput.trim()
         if (utterance.isBlank()) return
         speechController.stopListening()
+        speechController.stopSpeaking()
 
         val prefs = preferences.value
         if (!prefs.aiConsentGranted) {
@@ -822,9 +1382,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Prevent stuck queue if a previous execution hung
+        governor.interruptCurrent(InterruptReason.SUPERSEDED)
+
+        val historySource = if (source == "voice") IntentSummary.SOURCE_VOICE else IntentSummary.SOURCE_TEXT
         viewModelScope.launch {
             _commandStage.value = CommandStage.Processing(utterance)
-            recordConversationTurn(textSessionId, "USER", utterance, "text")
+            recordConversationTurn(textSessionId, "USER", utterance, source)
             val result = governor.execute(
                 label = "Understanding command",
                 kind = ExecutionKind.USER_COMMAND
@@ -853,7 +1417,10 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                             memories = learnedMemories,
                             recentTurns = recentTurns,
                             recentIntentSummaries = recentIntents,
-                            userSession = _userSession.value
+                            userSession = _userSession.value,
+                            activeAppStateSummary = buildLiveAppStateSnapshot(),
+                            apiConfig = currentAiBackendConfig(),
+                            userProfilePrompt = preferences.value.buildAiProfilePromptBlock()
                         )
                         if (signal.isInterrupted) {
                             MaxResult.Failure(MaxErrors.interrupted("USER_STOP"))
@@ -872,7 +1439,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     val plan = result.data
                     val replyToSave = plan.clarificationQuestion ?: plan.assistantReply
                     if (replyToSave.isNotBlank()) {
-                        recordConversationTurn(textSessionId, "ASSISTANT", replyToSave, "text")
+                        recordConversationTurn(textSessionId, "ASSISTANT", replyToSave, source)
                     }
                     if (plan.needsClarification && !plan.clarificationQuestion.isNullOrBlank()) {
                         val pendingSummary = plan.proposals.joinToString("; ") { "${it.toolName}:${it.title}" }
@@ -887,7 +1454,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                             userUtterance = utterance,
                             summary = "Asked clarification: ${plan.clarificationQuestion}",
                             status = IntentSummary.STATUS_CLARIFICATION,
-                            source = IntentSummary.SOURCE_TEXT,
+                            source = historySource,
                             keyEntities = buildMap {
                                 if (pendingSummary.isNotBlank()) put("pending", pendingSummary.take(120))
                             }
@@ -904,7 +1471,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                             userUtterance = utterance,
                             summary = plan.assistantReply.take(400),
                             status = IntentSummary.STATUS_CONVERSATION,
-                            source = IntentSummary.SOURCE_TEXT
+                            source = historySource
                         )
                         _commandStage.value = CommandStage.Preview(
                             batchId = plan.batchId,
@@ -1007,14 +1574,18 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                         if (receipt != null) {
                             val prop = proposalsById[outcome.proposalId]
                             val keyEntities = buildMap<String, String> {
-                                if (!prop?.title.isNullOrBlank()) put("title", prop!!.title)
-                                if (!prop?.triggerHumanLabel.isNullOrBlank()) put("time", prop!!.triggerHumanLabel)
-                                if (!prop?.category.isNullOrBlank() && prop?.category != "General") put("category", prop!!.category)
-                                if (prop?.amountInr != null) put("amountInr", prop.amountInr.toString())
-                                if (!prop?.merchant.isNullOrBlank()) put("merchant", prop!!.merchant)
-                                if (!prop?.quantity.isNullOrBlank() && prop?.quantity != "1") put("quantity", prop!!.quantity)
-                                if (!prop?.contactQuery.isNullOrBlank()) put("contact", prop!!.contactQuery!!)
-                                if (!prop?.followUpTarget.isNullOrBlank()) put("followUp", prop!!.followUpTarget!!)
+                                if (prop != null) {
+                                    if (prop.title.isNotBlank()) put("title", prop.title)
+                                    if (prop.triggerHumanLabel.isNotBlank()) put("time", prop.triggerHumanLabel)
+                                    if (prop.category.isNotBlank() && prop.category != "General") put("category", prop.category)
+                                    if (prop.amountInr != null) put("amountInr", prop.amountInr.toString())
+                                    if (prop.merchant.isNotBlank()) put("merchant", prop.merchant)
+                                    if (prop.quantity.isNotBlank() && prop.quantity != "1") put("quantity", prop.quantity)
+                                    val contact = prop.contactQuery
+                                    if (!contact.isNullOrBlank()) put("contact", contact)
+                                    val followUp = prop.followUpTarget
+                                    if (!followUp.isNullOrBlank()) put("followUp", followUp)
+                                }
                             }
                             intentHistoryManager.recordIntentSummary(
                                 toolName = receipt.toolName,
@@ -1046,17 +1617,71 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                                     phase = PomodoroPhase.FOCUS
                                 )
                                 _selectedToolsTab.value = 4
-                                _navigationRequests.tryEmit("tools")
+                                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                            }
+                            ToolRegistry.STOP_FOCUS_SESSION -> {
+                                resetFocusTimer()
+                            }
+                            ToolRegistry.SEND_DAILY_DIGEST -> {
+                                sendDailyDigestNow()
+                            }
+                            ToolRegistry.WEB_SEARCH -> {
+                                val q = prop.detail.ifBlank { prop.title }
+                                _selectedToolsTab.value = 0
+                                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                                askGoogleSearch(q)
+                            }
+                            ToolRegistry.GENERATE_IMAGE -> {
+                                val prompt = prop.detail.ifBlank { prop.title }
+                                _imageStudioState.value = _imageStudioState.value.copy(
+                                    mode = "CREATE",
+                                    prompt = prompt,
+                                    errorMessage = null
+                                )
+                                _selectedToolsTab.value = 1
+                                _navigationRequests.tryEmit(ROUTE_TOOLS)
+                                runImageStudioAction()
+                            }
+                            ToolRegistry.NAVIGATE_SCREEN -> {
+                                navigateToScreenByVoice(prop.detail.ifBlank { prop.title })
+                            }
+                            ToolRegistry.COMPLETE_TASK -> {
+                                val opId = batch.outcomes.firstOrNull { it.proposalId == prop.proposalId }?.operationId
+                                if (opId != null) {
+                                    recordCompletedActivity(
+                                        id = prop.targetExistingId ?: prop.proposalId,
+                                        kind = MonitoredActivityKind.TASK,
+                                        title = prop.title,
+                                        message = "Confirmed complete! Task \"${prop.title}\" marked DONE.",
+                                        undoOperationId = opId,
+                                        speak = false,
+                                        notify = false
+                                    )
+                                }
+                            }
+                            ToolRegistry.COMPLETE_REMINDER -> {
+                                val opId = batch.outcomes.firstOrNull { it.proposalId == prop.proposalId }?.operationId
+                                if (opId != null) {
+                                    recordCompletedActivity(
+                                        id = prop.targetExistingId ?: prop.proposalId,
+                                        kind = MonitoredActivityKind.REMINDER,
+                                        title = prop.title,
+                                        message = "Confirmed complete! Reminder \"${prop.title}\" marked DONE.",
+                                        undoOperationId = opId,
+                                        speak = false,
+                                        notify = false
+                                    )
+                                }
                             }
                             ToolRegistry.SEARCH_CONTACT_DIAL -> {
                                 searchContactsForDial(prop.contactQuery.orEmpty())
                             }
                             ToolRegistry.SEARCH_SAVED_ITEMS -> {
                                 _vaultSearchPrefill.value = prop.detail.ifBlank { prop.title }
-                                _navigationRequests.tryEmit("vault")
+                                _navigationRequests.tryEmit(ROUTE_VAULT)
                             }
                             ToolRegistry.DAILY_OVERVIEW -> {
-                                _navigationRequests.tryEmit("today")
+                                _navigationRequests.tryEmit(ROUTE_TODAY)
                             }
                             ToolRegistry.BREAK_DOWN_TASK -> {
                                 val matchingTask = tasks.value.firstOrNull {
@@ -1162,6 +1787,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
+            val openCount = repository.countOpenTasks()
+            if (openCount >= MAX_ACTIVE_TASKS) {
+                _bannerEvents.tryEmit(
+                    UiBannerEvent("Task limit reached ($openCount/$MAX_ACTIVE_TASKS active). Complete or delete a task first.")
+                )
+                return@launch
+            }
             val (_, receipt) = repository.createTask(
                 title = title,
                 description = description,
@@ -1244,7 +1876,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _breakdownDialog.value = BreakdownDialogState.Loading(task)
-            when (val res = interpreter.suggestTaskBreakdown(task.title, task.description)) {
+            when (val res = interpreter.suggestTaskBreakdown(task.title, task.description, apiConfig = currentAiBackendConfig())) {
                 is MaxResult.Success -> {
                     _breakdownDialog.value = BreakdownDialogState.Preview(
                         task = task,
@@ -1300,6 +1932,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
+            val activeCount = repository.countActiveReminders()
+            if (activeCount >= MAX_ACTIVE_REMINDERS) {
+                _bannerEvents.tryEmit(
+                    UiBannerEvent("Reminder limit reached ($activeCount/$MAX_ACTIVE_REMINDERS active). Complete or delete a reminder first.")
+                )
+                return@launch
+            }
             val (_, receipt) = repository.createReminder(
                 title = title,
                 triggerAtUtc = triggerAtUtc,
@@ -1845,7 +2484,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val existingMemories = repository.getMemoriesSnapshot()
-            when (val res = interpreter.reflectAndLearnFromConversations(recentTurns, existingMemories, recentIntents, _userSession.value)) {
+            when (val res = interpreter.reflectAndLearnFromConversations(recentTurns, existingMemories, recentIntents, _userSession.value, apiConfig = currentAiBackendConfig())) {
                 is MaxResult.Success -> {
                     val data = res.data
                     data.insights.forEach { insight ->
@@ -1938,7 +2577,15 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             val learned = repository.getMemoriesSnapshot()
             val recent = repository.getRecentConversationTurns(6)
             val recentIntents = intentHistoryManager.getRecentSummariesSnapshot(_userSession.value.uid, 6)
-            when (val res = searchAndImageService.groundedSearch(clean, learned, recent, recentIntents, _userSession.value)) {
+            when (val res = searchAndImageService.groundedSearch(
+                query = clean,
+                memories = learned,
+                recentTurns = recent,
+                recentIntentSummaries = recentIntents,
+                userSession = _userSession.value,
+                apiConfig = currentAiBackendConfig(),
+                userProfilePrompt = preferences.value.buildAiProfilePromptBlock()
+            )) {
                 is MaxResult.Success -> {
                     _webSearchState.value = WebSearchUiState.Result(res.data)
                     recordConversationTurn(textSessionId, "ASSISTANT", res.data.answerText.take(600), "search")
@@ -2019,11 +2666,12 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 errorMessage = null,
                 statusMessage = if (state.mode == "EDIT") "Editing image with Gemini..." else "Creating image with Gemini..."
             )
+            val apiConfig = currentAiBackendConfig()
             val res = if (state.mode == "EDIT") {
-                searchAndImageService.editImage(state.sourceBitmap!!, cleanPrompt)
+                searchAndImageService.editImage(state.sourceBitmap!!, cleanPrompt, apiConfig = apiConfig)
             } else {
                 val learned = repository.getMemoriesSnapshot()
-                searchAndImageService.generateImage(cleanPrompt, learned)
+                searchAndImageService.generateImage(cleanPrompt, learned, apiConfig = apiConfig)
             }
             when (res) {
                 is MaxResult.Success -> {
@@ -2157,7 +2805,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 2. Open Tasks (including timed tasks that auto-complete when over)
+        // 2. Open Tasks (NEVER auto-completed — persist and nag until user explicitly confirms completion)
         val openTasks = tasks.value.filter { it.status != "DONE" && it.status != "ARCHIVED" }
         val stepsByTask = taskSteps.value.groupBy { it.taskId }
         for (task in openTasks) {
@@ -2165,22 +2813,17 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             if (due != null) {
                 val remainingMs = due - now
                 if (monitorEnabled && remainingMs <= 0L) {
-                    val doneKey = "task_auto_done_${task.id}_$due"
-                    if (autoCompletedActivityKeys.add(doneKey)) {
-                        val receipt = repository.toggleTaskDone(task.id)
-                        recordCompletedActivity(
-                            id = task.id,
-                            kind = MonitoredActivityKind.TASK,
-                            title = task.title,
-                            message = "Finished! Task \"${task.title}\" is over — removed from active tasks and flagged COMPLETED.",
-                            undoOperationId = receipt?.operationId,
-                            speak = true,
-                            notify = true
+                    val nagBucket = ((-remainingMs) / 300_000L).toInt()
+                    val overdueKey = "task_overdue_${task.id}_${due}_$nagBucket"
+                    if (remindedActivityKeys.add(overdueKey)) {
+                        announceTimelyReminder(
+                            notifId = "task_overdue_${task.id}".hashCode(),
+                            title = "Pending task needs confirmation",
+                            message = "Task \"${task.title}\" is overdue. Tell MAX when it is completed or tap Done.",
+                            urgent = true
                         )
                     }
-                    continue
-                }
-                if (monitorEnabled && remainingMs in 60_001L..600_000L) {
+                } else if (monitorEnabled && remainingMs in 60_001L..600_000L) {
                     val key10m = "task_10m_${task.id}_$due"
                     if (remindedActivityKeys.add(key10m)) {
                         val mins = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
@@ -2208,7 +2851,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     title = task.title,
                     subtitle = "${task.category} • ${task.priority}",
                     targetAtUtc = due,
-                    countdownLabel = formatCountdown(remainingMs),
+                    countdownLabel = if (remainingMs <= 0L) formatOverdueLabel(-remainingMs) else formatCountdown(remainingMs),
                     isUrgent = remainingMs <= 120_000L || task.priority == "URGENT"
                 )
             } else {
@@ -2230,29 +2873,12 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // 3. Active Reminders (timely alert + auto-finish when elapsed)
+        // 3. Active Reminders (NEVER auto-completed — keep reminding persistently until user confirms DONE)
         val activeReminders = reminders.value.filter {
             it.state == "SCHEDULED" || it.state == "SNOOZED" || it.state == "MISSED"
         }
         for (rem in activeReminders) {
             val remainingMs = rem.triggerAtUtc - now
-            val autoFinishDelayMs = if (rem.recurrenceFreq == "NONE") 45_000L else 30_000L
-            if (monitorEnabled && remainingMs <= -autoFinishDelayMs) {
-                val doneKey = "rem_auto_done_${rem.id}_${rem.triggerAtUtc}"
-                if (autoCompletedActivityKeys.add(doneKey)) {
-                    val receipt = repository.markReminderDone(rem.id)
-                    recordCompletedActivity(
-                        id = rem.id,
-                        kind = MonitoredActivityKind.REMINDER,
-                        title = rem.title,
-                        message = "Finished! Reminder \"${rem.title}\" is over — removed from active list and flagged COMPLETED.",
-                        undoOperationId = receipt?.operationId,
-                        speak = true,
-                        notify = true
-                    )
-                }
-                continue
-            }
             if (monitorEnabled && remainingMs in 60_001L..300_000L) {
                 val key5m = "rem_5m_${rem.id}_${rem.triggerAtUtc}"
                 if (remindedActivityKeys.add(key5m)) {
@@ -2265,12 +2891,13 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } else if (monitorEnabled && remainingMs <= 0L) {
-                val keyNow = "rem_now_${rem.id}_${rem.triggerAtUtc}"
+                val nagBucket = ((-remainingMs) / 300_000L).toInt()
+                val keyNow = "rem_nag_${rem.id}_${rem.triggerAtUtc}_$nagBucket"
                 if (remindedActivityKeys.add(keyNow)) {
                     announceTimelyReminder(
-                        notifId = keyNow.hashCode(),
-                        title = "Reminder due now",
-                        message = "Time now: \"${rem.title}\".",
+                        notifId = "rem_active_${rem.id}".hashCode(),
+                        title = if (nagBucket == 0) "Reminder due now" else "Reminder still pending",
+                        message = "Reminder: \"${rem.title}\". Say it's completed or tap Done to clear it.",
                         urgent = true
                     )
                 }
@@ -2281,7 +2908,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 title = rem.title,
                 subtitle = if (rem.recurrenceFreq != "NONE") "Reminder • ${rem.recurrenceFreq}" else "Reminder",
                 targetAtUtc = rem.triggerAtUtc,
-                countdownLabel = if (remainingMs <= 0L) "Due now" else formatCountdown(remainingMs),
+                countdownLabel = if (remainingMs <= 0L) formatOverdueLabel(-remainingMs) else formatCountdown(remainingMs),
                 isUrgent = remainingMs <= 120_000L
             )
         }
@@ -2371,10 +2998,20 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun formatOverdueLabel(overdueMs: Long): String {
+        val totalSec = (overdueMs / 1000L).coerceAtLeast(0L)
+        return when {
+            totalSec < 60L -> "Due now • Say Done"
+            totalSec < 3600L -> "Overdue • ${totalSec / 60L}m"
+            totalSec < 86_400L -> "Overdue • ${totalSec / 3600L}h"
+            else -> "Overdue • ${totalSec / 86_400L}d"
+        }
+    }
+
     private fun formatCountdown(remainingMs: Long): String {
         val totalSec = (remainingMs / 1000L).coerceAtLeast(0L)
         return when {
-            totalSec <= 0L -> "Finishing..."
+            totalSec <= 0L -> "Due now • Say Done"
             totalSec < 60L -> "${totalSec}s left"
             totalSec < 3600L -> {
                 val mins = totalSec / 60L

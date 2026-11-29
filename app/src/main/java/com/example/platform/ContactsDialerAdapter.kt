@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 
 data class ContactCandidate(
     val id: String,
@@ -75,7 +76,7 @@ class ContactsDialerAdapter(private val context: Context) {
         val cleaned = phoneNumber.trim()
         if (cleaned.isBlank()) return false
         val intent = Intent(Intent.ACTION_DIAL).apply {
-            data = Uri.parse("tel:${Uri.encode(cleaned)}")
+            data = "tel:${Uri.encode(cleaned)}".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {

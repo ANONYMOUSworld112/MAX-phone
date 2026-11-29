@@ -30,9 +30,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +49,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -58,6 +62,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -71,8 +76,6 @@ import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material.icons.rounded.Undo
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -111,6 +114,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -193,11 +197,15 @@ fun CommandHomeScreen(
     onResetStage: () -> Unit,
     onUndoOperation: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenManualTasks: () -> Unit
+    onOpenManualTasks: () -> Unit,
+    activeAiEngineLabel: String = "FIREBASE AI",
+    onStartVoiceCommand: () -> Unit = {},
+    onCancelVoiceCommand: () -> Unit = {}
 ) {
     var showTextComposer by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
     val listState = rememberLazyListState()
+    val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val isLiveActive = liveState.connectionState == GeminiLiveConnectionState.LIVE ||
         liveState.connectionState == GeminiLiveConnectionState.PAUSED ||
@@ -236,6 +244,7 @@ fun CommandHomeScreen(
                 liveState = liveState,
                 elapsedSeconds = elapsedSeconds,
                 isOnline = isOnline,
+                activeAiEngineLabel = activeAiEngineLabel,
                 onSignInGoogle = onSignInGoogle,
                 onOpenSettings = onOpenSettings
             )
@@ -441,11 +450,13 @@ fun CommandHomeScreen(
                     }
                 }
 
-                // Structured Text Command Stage (Preview / Processing / Result / Error)
+                // Structured Text/Voice Command Stage (Listening / Preview / Processing / Result / Error)
                 if (stage !is CommandStage.Idle) {
                     item(key = "structured_stage_panel") {
                         StructuredCommandStagePanel(
                             stage = stage,
+                            partialVoiceText = speechState.partialTranscript,
+                            onCancelListening = onCancelVoiceCommand,
                             onStopClick = onStopGeminiLive,
                             onSubmitCommand = onSubmitCommand,
                             onToggleProposal = onToggleProposal,
@@ -478,11 +489,13 @@ fun CommandHomeScreen(
                 item { Spacer(modifier = Modifier.height(12.dp)) }
             }
 
-            // Expandable Text Input Bar (works both inside Live session and in structured mode)
-            AnimatedVisibility(visible = showTextComposer || stage is CommandStage.NeedsClarification) {
+            // Expandable Text Input Bar — positioned cleanly above the keyboard with proper top label spacing
+            val isComposerVisible = showTextComposer || stage is CommandStage.NeedsClarification
+            AnimatedVisibility(visible = isComposerVisible) {
                 Surface(
                     tonalElevation = 3.dp,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -498,16 +511,20 @@ fun CommandHomeScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("command_text_input"),
-                            placeholder = {
+                            label = {
                                 Text(
                                     if (liveState.connectionState == GeminiLiveConnectionState.LIVE) {
-                                        "Send message into Gemini Live..."
+                                        "Message Gemini Live"
                                     } else {
-                                        "Type a command for MAX..."
+                                        "Ask or command MAX"
                                     }
                                 )
                             },
-                            singleLine = true,
+                            placeholder = {
+                                Text("Add task, set reminder, log expense, search...")
+                            },
+                            minLines = 1,
+                            maxLines = 3,
                             shape = RoundedCornerShape(16.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { onSubmitCommand(inputText) })
@@ -526,16 +543,22 @@ fun CommandHomeScreen(
                 }
             }
 
-            // Signature Gemini Live Bottom Floating Control Dock
-            GeminiLiveControlDock(
-                connectionState = liveState.connectionState,
-                talkButtonState = resolveTalkButtonState(liveState, speechState, stage),
-                isTextOpen = showTextComposer,
-                onToggleText = { showTextComposer = !showTextComposer },
-                onStartLive = onStartGeminiLive,
-                onTogglePause = onTogglePauseLive,
-                onEndLive = onStopGeminiLive
-            )
+            // Hide bottom voice dock while typing with keyboard active so input field + floating label sit flush above IME
+            AnimatedVisibility(visible = !(isKeyboardOpen && isComposerVisible)) {
+                GeminiLiveControlDock(
+                    connectionState = liveState.connectionState,
+                    talkButtonState = resolveTalkButtonState(liveState, speechState, stage),
+                    isTextOpen = showTextComposer,
+                    isVoiceParsing = stage is CommandStage.Listening,
+                    onToggleText = { showTextComposer = !showTextComposer },
+                    onStartVoiceCommand = {
+                        if (stage is CommandStage.Listening) onCancelVoiceCommand() else onStartVoiceCommand()
+                    },
+                    onStartLive = onStartGeminiLive,
+                    onTogglePause = onTogglePauseLive,
+                    onEndLive = onStopGeminiLive
+                )
+            }
         }
     }
 }
@@ -547,6 +570,7 @@ private fun GoogleLiveStatusBar(
     liveState: GeminiLiveUiState,
     elapsedSeconds: Long,
     isOnline: Boolean,
+    activeAiEngineLabel: String,
     onSignInGoogle: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -557,7 +581,7 @@ private fun GoogleLiveStatusBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Live status badge
+        // Live status badge + clickable AI Engine indicator
         val (badgeBg, badgeFg, badgeText) = when (liveState.connectionState) {
             GeminiLiveConnectionState.LIVE -> {
                 val mm = elapsedSeconds / 60
@@ -586,32 +610,65 @@ private fun GoogleLiveStatusBar(
             GeminiLiveConnectionState.IDLE -> Triple(
                 MaterialTheme.colorScheme.surfaceContainerHigh,
                 MaterialTheme.colorScheme.onSurfaceVariant,
-                if (isOnline) "GEMINI LIVE READY" else "OFFLINE MODE"
+                if (isOnline) "GEMINI LIVE" else "OFFLINE"
             )
         }
 
-        Surface(
-            color = badgeBg,
-            shape = RoundedCornerShape(999.dp),
-            modifier = Modifier.testTag("live_status_badge")
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                color = badgeBg,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.testTag("live_status_badge")
             ) {
-                Icon(
-                    Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = badgeFg,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                    color = badgeFg,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = badgeFg,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                        color = badgeFg,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onOpenSettings,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.testTag("ai_engine_status_chip")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Key,
+                        contentDescription = "Configure Gemini API Key",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = activeAiEngineLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
@@ -722,6 +779,7 @@ private fun InteractiveVoiceAssistantStage(
     val isLive = liveState.connectionState == GeminiLiveConnectionState.LIVE
     val isConnecting = liveState.connectionState == GeminiLiveConnectionState.CONNECTING
     val isPaused = liveState.connectionState == GeminiLiveConnectionState.PAUSED
+    val isLiveProcessing = isLive && (liveState.voicePhase == VoiceInteractionPhase.PROCESSING || liveState.isProcessing)
     val isActivelySpeaking = (isLive && liveState.voicePhase == VoiceInteractionPhase.SPEAKING) || speechState.isSpeaking
     val isActivelyListening = (isLive && liveState.voicePhase == VoiceInteractionPhase.LISTENING) || speechState.isListening
 
@@ -1000,7 +1058,7 @@ private fun InteractiveVoiceAssistantStage(
                     onClick = {
                         when {
                             isConnecting -> onStopGeminiLive()
-                            isActivelySpeaking && isLive -> onSwitchToListening()
+                            (isActivelySpeaking || isLiveProcessing) && isLive -> onSwitchToListening()
                             speechState.isSpeaking -> onSwitchToListening()
                             isLive || isPaused -> onTogglePauseLive()
                             previewState == TalkButtonState.PROCESSING -> onSpeakBriefing()
@@ -1083,6 +1141,7 @@ private fun InteractiveVoiceAssistantStage(
             // Dynamic Status Headline & Subline
             val headline = when {
                 isConnecting -> "Connecting to Gemini Live..."
+                isLiveProcessing -> "MAX is thinking & running tools..."
                 commandStage is CommandStage.Processing -> "Processing your command..."
                 isPaused -> "Voice assistant paused"
                 isActivelySpeaking -> "MAX is speaking..."
@@ -1094,12 +1153,13 @@ private fun InteractiveVoiceAssistantStage(
             val subline = when {
                 !isOnline && !isProcessingVisual -> "Offline — tap Processing for a local briefing, or use Tasks & Tools."
                 privateMode -> "Private Mode active • Spoken TTS is muted."
+                isLiveProcessing -> "Tap the orb or Interrupt anytime to redirect MAX."
                 commandStage is CommandStage.Processing -> "Validating intent and preparing safe actions."
-                isActivelySpeaking && isLive -> "Tap the orb or switch to Listening anytime to interrupt MAX."
+                isActivelySpeaking && isLive -> "Mic is echo-shielded while MAX speaks — tap orb or Interrupt to speak over MAX."
                 speechState.isSpeaking -> "Speaking your live activity status — tap orb to stop."
-                isActivelyListening -> "Speak naturally: add tasks, set timed reminders, or ask for updates."
+                isActivelyListening -> "Speak naturally: add tasks, mark reminders done, search, or open any tool."
                 isProcessingVisual -> "Tap the orb for a spoken briefing of tasks, countdowns, and completions."
-                else -> "Tap the orb to start talking, or preview Idle, Listening, and Processing states above."
+                else -> "Tap the orb for Go Live, or use the mic button below for multi-intent voice parsing."
             }
 
             Text(
@@ -1138,7 +1198,7 @@ private fun InteractiveVoiceAssistantStage(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = if (isProcessingVisual) Icons.Rounded.VolumeUp else Icons.Rounded.Mic,
+                            imageVector = if (isProcessingVisual) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Mic,
                             contentDescription = null,
                             tint = anim.coreColor,
                             modifier = Modifier.size(18.dp)
@@ -1151,12 +1211,12 @@ private fun InteractiveVoiceAssistantStage(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (isActivelySpeaking) {
+                        if (isActivelySpeaking || isLiveProcessing) {
                             TextButton(
                                 onClick = onSwitchToListening,
                                 modifier = Modifier.testTag("interrupt_to_listen_button")
                             ) {
-                                Text("Listen", style = MaterialTheme.typography.labelMedium)
+                                Text("Interrupt", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -1211,6 +1271,7 @@ private fun LiveActivityMonitorCard(
         label = "monitorDotAlpha"
     )
     val completedGreen = Color(0xFF10B981)
+    var showAllActive by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1264,7 +1325,7 @@ private fun LiveActivityMonitorCard(
                         )
                         Text(
                             text = if (monitorState.isEnabled) {
-                                "Watching ${monitorState.activeItems.size} active • auto-reminds & completes on time"
+                                "Watching ${monitorState.activeItems.size} active • reminds continuously until you confirm completion"
                             } else {
                                 "Monitoring paused"
                             },
@@ -1278,7 +1339,7 @@ private fun LiveActivityMonitorCard(
                     modifier = Modifier.testTag("monitor_speak_briefing_button")
                 ) {
                     Icon(
-                        Icons.Rounded.VolumeUp,
+                        Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = "Speak live activity briefing",
                         tint = MaterialTheme.colorScheme.primary
                     )
@@ -1327,19 +1388,30 @@ private fun LiveActivityMonitorCard(
                     }
                 }
             } else {
+                val displayed = if (showAllActive) monitorState.activeItems else monitorState.activeItems.take(4)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    monitorState.activeItems.take(4).forEach { item ->
+                    displayed.forEach { item ->
                         MonitoredActivityRow(
                             item = item,
                             onFinishNow = { onFinishNow(item) }
                         )
                     }
                     if (monitorState.activeItems.size > 4) {
-                        TextButton(
-                            onClick = onOpenTasks,
-                            modifier = Modifier.align(Alignment.End)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            Text("View all ${monitorState.activeItems.size} active items")
+                            TextButton(
+                                onClick = { showAllActive = !showAllActive },
+                                modifier = Modifier.testTag("monitor_toggle_expand_button")
+                            ) {
+                                Text(
+                                    if (showAllActive) "Show less" else "Expand all ${monitorState.activeItems.size} active items"
+                                )
+                            }
+                            TextButton(onClick = onOpenTasks) {
+                                Text("Open Tasks")
+                            }
                         }
                     }
                 }
@@ -1535,7 +1607,9 @@ private fun GeminiLiveControlDock(
     connectionState: GeminiLiveConnectionState,
     talkButtonState: TalkButtonState,
     isTextOpen: Boolean,
+    isVoiceParsing: Boolean,
     onToggleText: () -> Unit,
+    onStartVoiceCommand: () -> Unit,
     onStartLive: () -> Unit,
     onTogglePause: () -> Unit,
     onEndLive: () -> Unit
@@ -1561,7 +1635,7 @@ private fun GeminiLiveControlDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1569,7 +1643,7 @@ private fun GeminiLiveControlDock(
             FilledTonalIconButton(
                 onClick = onToggleText,
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(52.dp)
                     .testTag("live_toggle_text_button"),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = if (isTextOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1591,11 +1665,11 @@ private fun GeminiLiveControlDock(
                         contentColor = Color.White
                     ),
                     modifier = Modifier
-                        .height(56.dp)
+                        .height(54.dp)
                         .scale(dockAnim.stateScale * dockAnim.pressScale)
                         .testTag("go_live_button"),
                     shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                 ) {
                     when (talkButtonState) {
                         TalkButtonState.PROCESSING -> {
@@ -1619,13 +1693,30 @@ private fun GeminiLiveControlDock(
                         }
                     }
                 }
+
+                // Single-shot Voice Multi-Intent Command Mic button
+                FilledTonalIconButton(
+                    onClick = onStartVoiceCommand,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("voice_command_mic_button"),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (isVoiceParsing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isVoiceParsing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (isVoiceParsing) Icons.Rounded.Close else Icons.Rounded.Mic,
+                        contentDescription = if (isVoiceParsing) "Cancel voice command" else "Speak multi-intent voice command"
+                    )
+                }
             } else {
                 // Pause / Mute Live Audio button
                 FilledTonalIconButton(
                     onClick = onTogglePause,
                     enabled = connectionState != GeminiLiveConnectionState.CONNECTING,
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(56.dp)
                         .testTag("live_pause_button"),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
                         containerColor = if (connectionState == GeminiLiveConnectionState.PAUSED) {
@@ -1650,7 +1741,7 @@ private fun GeminiLiveControlDock(
                 FilledIconButton(
                     onClick = onEndLive,
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(56.dp)
                         .testTag("live_end_button"),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -1743,7 +1834,7 @@ private fun LiveTranscriptBubble(
                     )
                     if (item.operationId != null) {
                         TextButton(onClick = { onUndo(item.operationId) }) {
-                            Icon(Icons.Rounded.Undo, contentDescription = "Undo", modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo", modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Undo")
                         }
@@ -1757,6 +1848,8 @@ private fun LiveTranscriptBubble(
 @Composable
 private fun StructuredCommandStagePanel(
     stage: CommandStage,
+    partialVoiceText: String,
+    onCancelListening: () -> Unit,
     onStopClick: () -> Unit,
     onSubmitCommand: (String) -> Unit,
     onToggleProposal: (String) -> Unit,
@@ -1770,7 +1863,38 @@ private fun StructuredCommandStagePanel(
     onOpenManualTasks: () -> Unit
 ) {
     when (stage) {
-        CommandStage.Idle, CommandStage.Listening -> Unit
+        CommandStage.Idle -> Unit
+        CommandStage.Listening -> {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.testTag("voice_command_listening_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Listening for multi-intent voice command...", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = partialVoiceText.ifBlank { "Speak naturally — e.g. \"Add task finish report and remind me in 20 minutes\"" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(onClick = onCancelListening) { Text("Cancel") }
+                }
+            }
+        }
         is CommandStage.Processing -> {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1896,7 +2020,7 @@ private fun StructuredCommandStagePanel(
                             }
                             if (outcome.reversible && outcome.operationId != null) {
                                 TextButton(onClick = { onUndoOperation(outcome.operationId) }) {
-                                    Icon(Icons.Rounded.Undo, contentDescription = "Undo", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo", modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Undo")
                                 }
@@ -2114,7 +2238,7 @@ fun ActionReceiptRow(
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.testTag("receipt_undo_${receipt.operationId}")
                 ) {
-                    Icon(Icons.Rounded.Undo, contentDescription = "Undo action", modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo action", modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Undo")
                 }
