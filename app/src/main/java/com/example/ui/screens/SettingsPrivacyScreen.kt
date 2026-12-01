@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -55,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,11 +71,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.CapabilityStatus
 import com.example.data.local.ASSISTANT_STYLE_OPTIONS
 import com.example.data.local.ActionReceiptEntity
@@ -81,6 +89,8 @@ import com.example.data.local.formatDigestTimeLabel
 import com.example.data.remote.SUPPORTED_CUSTOM_GEMINI_MODELS
 import com.example.ui.ApiKeyTestState
 import com.example.ui.AuthUiState
+import com.example.ui.components.rememberSmoothFlingBehavior
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.ThemePreference
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +143,7 @@ fun SettingsPrivacyScreen(
     val styleRowState = rememberLazyListState()
     val responseRowState = rememberLazyListState()
     val digestPresetRowState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
 
     var visibleReceiptsLimit by remember { mutableIntStateOf(15) }
     val shouldLoadMoreReceipts by remember {
@@ -153,12 +164,39 @@ fun SettingsPrivacyScreen(
     }
 
     Scaffold(
+        containerColor = Color(0xFF141313),
         topBar = {
             TopAppBar(
-                title = { Text("Privacy & Settings") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color(0xFF141313),
+                    titleContentColor = Color(0xFFE6E1E1)
+                ),
+                title = {
+                    Column {
+                        Text(
+                            text = "EXECUTIVE HUB",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                letterSpacing = 1.6.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = Color(0xFFC9C6BE).copy(alpha = 0.78f)
+                        )
+                        Text(
+                            text = "Privacy & Settings",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFE6E1E1)
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color(0xFFE6E1E1)
+                        )
                     }
                 }
             )
@@ -167,23 +205,26 @@ fun SettingsPrivacyScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(Color(0xFF141313))
                 .padding(innerPadding)
                 .imePadding(),
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
                 state = listState,
+                flingBehavior = smoothFling,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Account & Cloud Backup
+                // 1. Account & Cloud Sync (Executive Hub Header Card from code_95d020e1.html)
                 item(key = "account_card", contentType = "settings_card") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp)
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -192,8 +233,22 @@ fun SettingsPrivacyScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    color = Color(0xFF2B2A2A),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, Color(0xFF484740)),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.AccountCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFFC9C6C2),
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = if (authState.isSignedIn) {
@@ -201,7 +256,9 @@ fun SettingsPrivacyScreen(
                                         } else {
                                             "Guest Mode (Local-Only)"
                                         },
-                                        style = MaterialTheme.typography.titleMedium
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color(0xFFE6E1E1),
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = if (authState.isSignedIn) {
@@ -210,13 +267,13 @@ fun SettingsPrivacyScreen(
                                             "All records stay on-device. Sign in with Google to enable private cloud backup."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color(0xFFC9C6BE)
                                     )
                                 }
                             }
                             if (authState.isSignedIn && authState.sessionPersisted) {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    color = Color(0xFF2B2A2A),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Row(
@@ -227,13 +284,13 @@ fun SettingsPrivacyScreen(
                                         Icon(
                                             Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = Color(0xFFC9C6C2),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
                                             text = "Session persisted • Active in AI conversation context",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = Color(0xFFE6E1E1)
                                         )
                                     }
                                 }
@@ -242,7 +299,7 @@ fun SettingsPrivacyScreen(
                                 Text(
                                     text = authState.lastSyncMessage,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = Color(0xFFC9C6C2)
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -250,36 +307,47 @@ fun SettingsPrivacyScreen(
                                     Button(
                                         onClick = onSignInGoogle,
                                         enabled = !isSigningIn,
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFFC9C6C2),
+                                            contentColor = Color(0xFF31302E)
+                                        ),
                                         modifier = Modifier.testTag("settings_google_signin_button")
                                     ) {
                                         if (isSigningIn) {
                                             CircularProgressIndicator(
                                                 modifier = Modifier.size(16.dp),
                                                 strokeWidth = 2.dp,
-                                                color = MaterialTheme.colorScheme.onPrimary
+                                                color = Color(0xFF31302E)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Signing in...")
+                                            Text("Signing in...", fontWeight = FontWeight.SemiBold)
                                         } else {
                                             GoogleGMark(modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Sign in with Google")
+                                            Text("Sign in with Google", fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 } else {
                                     Button(
                                         onClick = onSyncNow,
                                         enabled = !authState.isSyncing,
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFFC9C6C2),
+                                            contentColor = Color(0xFF31302E)
+                                        ),
                                         modifier = Modifier.testTag("settings_sync_now_button")
                                     ) {
                                         if (authState.isSyncing) {
                                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                             Spacer(modifier = Modifier.width(6.dp))
                                         }
-                                        Text("Sync Now${if (pendingSyncCount > 0) " ($pendingSyncCount)" else ""}")
+                                        Text("Sync Now${if (pendingSyncCount > 0) " ($pendingSyncCount)" else ""}", fontWeight = FontWeight.SemiBold)
                                     }
                                     OutlinedButton(
                                         onClick = onSignOut,
+                                        shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier.testTag("settings_signout_button")
                                     ) {
                                         Text("Sign Out")
@@ -290,12 +358,13 @@ fun SettingsPrivacyScreen(
                     }
                 }
 
-                // AI Engine & Personal Gemini API Key (No Google Login Required)
+                // 2. AI Engine & Personal Gemini API Key (kept near top for initial viewport visibility)
                 item(key = "api_key_card", contentType = "settings_card") {
                     val usingPersonalKey = preferences.useCustomApiKey && preferences.customApiKeyConfigured
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
                         modifier = Modifier.testTag("settings_api_key_card")
                     ) {
                         Column(
@@ -310,26 +379,31 @@ fun SettingsPrivacyScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.Key, contentDescription = null, tint = Color(0xFFC9C6C2))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
-                                        Text("AI Engine & Gemini API Key", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            text = "AI Engine & Gemini API Key",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color(0xFFE6E1E1),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                         Text(
                                             text = "Powers Live Voice, Multi-Intent Parser, Web Search & Image Studio without Google Login.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = Color(0xFFC9C6BE)
                                         )
                                     }
                                 }
                                 Surface(
-                                    color = if (usingPersonalKey) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    color = Color(0xFF2B2A2A),
                                     shape = RoundedCornerShape(999.dp)
                                 ) {
                                     Text(
                                         text = if (usingPersonalKey) "API KEY" else "FIREBASE AI",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (usingPersonalKey) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = Color(0xFFC9C6C2),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -380,10 +454,11 @@ fun SettingsPrivacyScreen(
                                 Text(
                                     text = "Gemini Model for Personal API Key",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFFC9C6BE)
                                 )
                                 LazyRow(
                                     state = modelRowState,
+                                    flingBehavior = smoothFling,
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -409,18 +484,23 @@ fun SettingsPrivacyScreen(
                                         apiKeyDraft = ""
                                     },
                                     enabled = apiKeyDraft.isNotBlank() && apiKeyTestState !is ApiKeyTestState.Testing,
+                                    shape = RoundedCornerShape(999.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFC9C6C2),
+                                        contentColor = Color(0xFF31302E)
+                                    ),
                                     modifier = Modifier.testTag("settings_save_api_key_button")
                                 ) {
                                     if (apiKeyTestState is ApiKeyTestState.Testing) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            color = Color(0xFF31302E)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Verifying...")
+                                        Text("Verifying...", fontWeight = FontWeight.SemiBold)
                                     } else {
-                                        Text("Save & Verify Key")
+                                        Text("Save & Verify Key", fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                                 if (preferences.customApiKeyConfigured) {
@@ -429,6 +509,7 @@ fun SettingsPrivacyScreen(
                                             apiKeyDraft = ""
                                             onClearCustomApiKey()
                                         },
+                                        shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier.testTag("settings_clear_api_key_button")
                                     ) {
                                         Text("Remove Key")
@@ -442,19 +523,19 @@ fun SettingsPrivacyScreen(
                                     Text(
                                         text = "Testing API key with ${preferences.customGeminiModel}...",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = Color(0xFFC9C6C2)
                                     )
                                 }
                                 is ApiKeyTestState.Success -> {
                                     Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                        color = Color(0xFF2B2A2A),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
                                             text = apiKeyTestState.message,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = Color(0xFFE6E1E1),
                                             modifier = Modifier.padding(10.dp)
                                         )
                                     }
@@ -478,11 +559,12 @@ fun SettingsPrivacyScreen(
                     }
                 }
 
-                // Personalization & AI Persona Card
+                // 3. Personalization & AI Persona Card
                 item(key = "profile_persona_card", contentType = "settings_card") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
                         modifier = Modifier.testTag("settings_profile_card")
                     ) {
                         Column(
@@ -492,14 +574,19 @@ fun SettingsPrivacyScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFFC9C6C2))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Your Profile & AI Persona", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = "Your Profile & AI Persona",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color(0xFFE6E1E1),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                     Text(
                                         text = "MAX uses these details across Live, Voice Commands, and Search to tailor answers to you.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = Color(0xFFC9C6BE)
                                     )
                                 }
                             }
@@ -517,9 +604,10 @@ fun SettingsPrivacyScreen(
                             )
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Your Role / Focus", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Your Role / Focus", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9C6BE))
                                 LazyRow(
                                     state = roleRowState,
+                                    flingBehavior = smoothFling,
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -538,9 +626,10 @@ fun SettingsPrivacyScreen(
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("How MAX Acts & Interacts", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("How MAX Acts & Interacts", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9C6BE))
                                 LazyRow(
                                     state = styleRowState,
+                                    flingBehavior = smoothFling,
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -559,9 +648,10 @@ fun SettingsPrivacyScreen(
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Response Depth", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Response Depth", style = MaterialTheme.typography.labelMedium, color = Color(0xFFC9C6BE))
                                 LazyRow(
                                     state = responseRowState,
+                                    flingBehavior = smoothFling,
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -595,15 +685,88 @@ fun SettingsPrivacyScreen(
                                 onClick = {
                                     onSaveUserProfile(profileName, profileRole, profileStyle, profileResponseStyle, profileGoal)
                                 },
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFC9C6C2),
+                                    contentColor = Color(0xFF31302E)
+                                ),
                                 modifier = Modifier.testTag("settings_save_profile_button")
                             ) {
-                                Text("Save Personalization")
+                                Text("Save Personalization", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
 
-                // Daily Digest Schedule & Delivery
+                // 4. Audio Voice Feedback Visualizer Card (from code_95d020e1.html)
+                item(key = "audio_voice_visualizer", contentType = "settings_card") {
+                    Surface(
+                        color = Color(0xFF1D1B1B),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = Color(0xFFC9C6C2),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "AUDIO VOICE FEEDBACK",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            letterSpacing = 1.4.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = Color(0xFFC9C6BE)
+                                    )
+                                }
+                                Text(
+                                    text = "24kHz PCM • Studio Voice",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                    color = Color(0xFFC9C6C2)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(28.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val bars = listOf(0.35f, 0.55f, 0.85f, 0.45f, 1.0f, 0.70f, 0.40f, 0.90f, 0.60f, 0.30f, 0.75f, 0.50f)
+                                bars.forEach { frac ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height((26 * frac).dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFFC9C6C2).copy(alpha = 0.45f + 0.5f * frac))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Daily Digest Schedule & Delivery
                 item(key = "daily_digest_card", contentType = "settings_card") {
                     val formattedTime = formatDigestTimeLabel(preferences.dailyDigestHour, preferences.dailyDigestMinute)
                     val presets = remember {
@@ -617,8 +780,9 @@ fun SettingsPrivacyScreen(
                         )
                     }
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
                         modifier = Modifier.testTag("settings_daily_digest_card")
                     ) {
                         Column(
@@ -631,10 +795,15 @@ fun SettingsPrivacyScreen(
                                 Icon(
                                     Icons.Rounded.NotificationsActive,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = Color(0xFFC9C6C2)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Daily Digest Notification", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Daily Digest Notification",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color(0xFFE6E1E1),
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                             SettingsToggleRow(
                                 title = "Daily Tasks & Expenses Summary",
@@ -650,6 +819,7 @@ fun SettingsPrivacyScreen(
 
                             LazyRow(
                                 state = digestPresetRowState,
+                                flingBehavior = smoothFling,
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -677,6 +847,7 @@ fun SettingsPrivacyScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = { showDigestTimePicker = true },
+                                    shape = RoundedCornerShape(999.dp),
                                     modifier = Modifier.testTag("settings_digest_time_picker_button")
                                 ) {
                                     Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -685,20 +856,26 @@ fun SettingsPrivacyScreen(
                                 }
                                 Button(
                                     onClick = onSendDailyDigestNow,
+                                    shape = RoundedCornerShape(999.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFC9C6C2),
+                                        contentColor = Color(0xFF31302E)
+                                    ),
                                     modifier = Modifier.testTag("settings_send_digest_now_button")
                                 ) {
-                                    Text("Send Digest Now")
+                                    Text("Send Digest Now", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
                     }
                 }
 
-                // Privacy & Assistant Controls
+                // 6. Privacy & Assistant Controls
                 item(key = "privacy_card", contentType = "settings_card") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp)
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -707,9 +884,14 @@ fun SettingsPrivacyScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Security, contentDescription = null, tint = Color(0xFFC9C6C2))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Privacy & Voice Controls", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Privacy & Voice Controls",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color(0xFFE6E1E1),
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                             SettingsToggleRow(
                                 title = "Cloud AI Processing (Gemini)",
@@ -750,11 +932,12 @@ fun SettingsPrivacyScreen(
                     }
                 }
 
-                // Theme Selector
+                // 7. Theme Selector
                 item(key = "theme_card", contentType = "settings_card") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp)
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -762,11 +945,16 @@ fun SettingsPrivacyScreen(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Appearance", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Choose between pure OLED Obsidian Black, crisp Porcelain White, or follow your device.",
+                                text = "Appearance & Display",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFE6E1E1),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Choose between warm Obsidian Content Dark, crisp Porcelain White, or follow your device.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFFC9C6BE)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(
@@ -786,11 +974,12 @@ fun SettingsPrivacyScreen(
                     }
                 }
 
-                // Platform Capability Registry & PHONEX Seam
+                // 8. Platform Capability Registry & PHONEX Seam
                 item(key = "capabilities_card", contentType = "settings_card") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp)
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -804,9 +993,14 @@ fun SettingsPrivacyScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = Color(0xFFC9C6C2))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Permissions & PHONEX Capabilities", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = "Permissions & PHONEX Capabilities",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color(0xFFE6E1E1),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                                 TextButton(onClick = onOpenAppSettings) {
                                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -816,8 +1010,9 @@ fun SettingsPrivacyScreen(
                             }
                             capabilities.forEach { cap ->
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFF0F0E0E),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -827,14 +1022,14 @@ fun SettingsPrivacyScreen(
                                         Icon(
                                             imageVector = if (cap.available) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
                                             contentDescription = null,
-                                            tint = if (cap.available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (cap.available) Color(0xFFC9C6C2) else Color(0xFFC9C6BE),
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column {
-                                            Text(cap.capability.title, style = MaterialTheme.typography.titleSmall)
-                                            Text(cap.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                            Text(cap.capability.honestNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(cap.capability.title, style = MaterialTheme.typography.titleSmall, color = Color(0xFFE6E1E1))
+                                            Text(cap.detail, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC9C6C2))
+                                            Text(cap.capability.honestNote, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9C6BE))
                                         }
                                     }
                                 }
@@ -843,11 +1038,12 @@ fun SettingsPrivacyScreen(
                     }
                 }
 
-                // Data Ownership: Export & Wipe
+                // 9. Data Ownership: Export & Wipe
                 item(key = "data_ownership_card", contentType = "settings_card") {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = RoundedCornerShape(18.dp)
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -855,15 +1051,21 @@ fun SettingsPrivacyScreen(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Your Data Ownership", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Your Data Ownership",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFE6E1E1),
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Text(
                                 text = "Export a full JSON snapshot of your local records anytime, or wipe local data from this device.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFFC9C6BE)
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
                                     onClick = onExportJson,
+                                    shape = RoundedCornerShape(999.dp),
                                     modifier = Modifier.testTag("settings_export_json_button")
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -872,6 +1074,7 @@ fun SettingsPrivacyScreen(
                                 }
                                 Button(
                                     onClick = { showWipeDialog = true },
+                                    shape = RoundedCornerShape(999.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.error,
                                         contentColor = MaterialTheme.colorScheme.onError
@@ -887,9 +1090,14 @@ fun SettingsPrivacyScreen(
                     }
                 }
 
-                // Action History Log
+                // 10. Action History Log
                 item(key = "settings_receipts_header", contentType = "section_header") {
-                    Text("Action History & Undo Log (${receipts.size})", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Action History & Undo Log (${receipts.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFFE6E1E1),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 items(
                     items = displayedReceipts,
@@ -992,8 +1200,8 @@ private fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Color(0xFFE6E1E1))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9C6BE))
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(

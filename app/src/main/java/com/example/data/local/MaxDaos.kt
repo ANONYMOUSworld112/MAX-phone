@@ -274,6 +274,12 @@ interface ConversationDao {
     fun observeRecentTurns(): Flow<List<ConversationTurnEntity>>
 
     @Query("SELECT * FROM conversation_turns WHERE deleted = 0 ORDER BY createdAtUtc DESC LIMIT :limit")
+    fun observeRecentTurnsWindowed(limit: Int): Flow<List<ConversationTurnEntity>>
+
+    @Query("SELECT COUNT(*) FROM conversation_turns WHERE deleted = 0")
+    fun observeTurnCount(): Flow<Int>
+
+    @Query("SELECT * FROM conversation_turns WHERE deleted = 0 ORDER BY createdAtUtc DESC LIMIT :limit")
     suspend fun getRecentTurns(limit: Int = 30): List<ConversationTurnEntity>
 
     @Query("SELECT * FROM conversation_turns WHERE id = :id LIMIT 1")

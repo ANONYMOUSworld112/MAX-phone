@@ -29,7 +29,7 @@ import kotlinx.coroutines.asExecutor
         ConversationTurnEntity::class,
         UserMemoryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class MaxDatabase : RoomDatabase() {
@@ -149,6 +149,21 @@ abstract class MaxDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_deleted_status_priority_createdAtUtc` ON `tasks` (`deleted`, `status`, `priority`, `createdAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_deleted_category` ON `tasks` (`deleted`, `category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reminders_deleted_state_triggerAtUtc` ON `reminders` (`deleted`, `state`, `triggerAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notes_deleted_updatedAtUtc` ON `notes` (`deleted`, `updatedAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ideas_deleted_createdAtUtc` ON `ideas` (`deleted`, `createdAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shopping_items_deleted_bought_createdAtUtc` ON `shopping_items` (`deleted`, `bought`, `createdAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_expenses_deleted_occurredAtUtc` ON `expenses` (`deleted`, `occurredAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_turns_deleted_createdAtUtc` ON `conversation_turns` (`deleted`, `createdAtUtc`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_turns_sessionId` ON `conversation_turns` (`sessionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_user_memories_deleted_pinned_updatedAtUtc` ON `user_memories` (`deleted`, `pinned`, `updatedAtUtc`)")
+            }
+        }
+
         fun getInstance(context: Context): MaxDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
@@ -158,7 +173,7 @@ abstract class MaxDatabase : RoomDatabase() {
                         MaxDatabase::class.java,
                         "max_command_center.db"
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                         .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                         .setQueryExecutor(ioExecutor)
                         .setTransactionExecutor(ioExecutor)

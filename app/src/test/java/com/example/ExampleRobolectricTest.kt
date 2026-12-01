@@ -37,6 +37,7 @@ import com.example.ui.BreakdownDialogState
 import com.example.ui.CommandStage
 import com.example.ui.FocusTimerState
 import com.example.ui.ImageStudioUiState
+import com.example.ui.InteractionMode
 import com.example.ui.MonitoredActivityItem
 import com.example.ui.MonitoredActivityKind
 import com.example.ui.PomodoroPhase
@@ -693,5 +694,160 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("settings_api_key_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_save_api_key_button").assertIsDisplayed()
     }
+
+    @Test
+    fun twoModeUnifiedInteraction_switchesBetweenLiveAndChatSharingSameConversationHistory(): Unit = runBlocking {
+        val sharedSessionId = "shared-session-1"
+        repository.saveConversationTurn(sharedSessionId, "USER", "Remind me to study DBMS at 7 PM", "live")
+        repository.saveConversationTurn(sharedSessionId, "SYSTEM", "Reminder set: Study DBMS (7:00 PM)", "live")
+        repository.saveConversationTurn(sharedSessionId, "ASSISTANT", "I've scheduled your Study DBMS reminder for 7:00 PM.", "live")
+        repository.saveConversationTurn(sharedSessionId, "USER", "Also add a task to revise SQL joins", "text")
+        repository.saveConversationTurn(sharedSessionId, "ASSISTANT", "Added task: Revise SQL joins.", "text")
+
+        val sharedTurns = repository.observeConversationTurnsWindowed(80).first()
+        val totalCount = repository.conversationTurnCountFlow.first()
+        assertEquals(5, totalCount)
+        assertEquals(5, sharedTurns.size)
+
+        val currentMode = androidx.compose.runtime.mutableStateOf(InteractionMode.LIVE)
+
+        composeTestRule.setContent {
+            MaxTheme(preference = ThemePreference.DARK) {
+                CommandHomeScreen(
+                    liveState = GeminiLiveUiState(
+                        connectionState = GeminiLiveConnectionState.IDLE,
+                        voicePhase = VoiceInteractionPhase.IDLE
+                    ),
+                    authState = AuthUiState(isSignedIn = true, displayName = "Aarav"),
+                    isSigningIn = false,
+                    stage = CommandStage.Idle,
+                    inputText = "",
+                    speechState = SpeechState(),
+                    activityMonitor = ActivityMonitorState(),
+                    recentReceipts = emptyList(),
+                    learnedMemoryCount = 2,
+                    isLearningNow = false,
+                    privateMode = false,
+                    isOnline = true,
+                    onStartGeminiLive = {},
+                    onTogglePauseLive = {},
+                    onStopGeminiLive = {},
+                    onSwitchToListening = {},
+                    onSpeakBriefing = {},
+                    onSelectLiveVoice = {},
+                    onToggleMonitoring = {},
+                    onFinishActivityNow = {},
+                    onDismissCompletedNotice = {},
+                    onSignInGoogle = {},
+                    onOpenAiMemory = {},
+                    onOpenWebSearch = {},
+                    onOpenImageStudio = {},
+                    onInputChange = {},
+                    onSubmitCommand = {},
+                    onToggleProposal = {},
+                    onEditProposalTitle = { _, _ -> },
+                    onEditProposalAmount = { _, _ -> },
+                    onShiftProposalReminderMinutes = { _, _ -> },
+                    onConfirmBatch = {},
+                    onResetStage = {},
+                    onUndoOperation = {},
+                    onOpenSettings = {},
+                    onOpenManualTasks = {},
+                    interactionMode = currentMode.value,
+                    onSelectInteractionMode = { currentMode.value = it },
+                    sharedConversationTurns = sharedTurns,
+                    totalConversationTurnCount = totalCount
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Both mode buttons are visible at the top of the screen
+        composeTestRule.onNodeWithTag("interaction_mode_live").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("interaction_mode_chat").assertIsDisplayed()
+
+        // Switch from LIVE to CHAT mode
+        composeTestRule.onNodeWithTag("interaction_mode_chat").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(InteractionMode.CHAT, currentMode.value)
+
+        // Verify unified chat list and shared voice + text turns are displayed in CHAT mode
+        composeTestRule.onNodeWithTag("unified_chat_list").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Remind me to study DBMS at 7 PM").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Reminder set: Study DBMS (7:00 PM)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Also add a task to revise SQL joins").assertIsDisplayed()
+
+        // Switch back to LIVE mode and verify the orb stage is restored
+        composeTestRule.onNodeWithTag("interaction_mode_live").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(InteractionMode.LIVE, currentMode.value)
+        composeTestRule.onNodeWithTag("voice_orb_button").assertIsDisplayed()
+        Unit
+    }
+
+    @Test
+    fun highVolumeDataset_500Tasks300Reminders1000ConversationTurns_indexedQueriesAndWindowing(): Unit = runBlocking {
+        val baseUtc = System.currentTimeMillis()
+
+        // Seed 500 tasks
+        repeat(500) { i ->
+            db.taskDao().upsert(
+                TaskEntity(
+                    id = "perf_task_$i",
+                    title = "High volume task #$i",
+                    category = if (i % 2 == 0) "Work" else "Study",
+                    priority = if (i % 5 == 0) "URGENT" else "NORMAL",
+                    status = if (i % 3 == 0) "DONE" else "OPEN",
+                    createdAtUtc = baseUtc - i * 1_000L,
+                    updatedAtUtc = baseUtc - i * 1_000L
+                )
+            )
+        }
+
+        // Seed 300 reminders
+        repeat(300) { i ->
+            db.reminderDao().upsert(
+                com.example.data.local.ReminderEntity(
+                    id = "perf_rem_$i",
+                    title = "High volume reminder #$i",
+                    triggerAtUtc = baseUtc + (i + 1) * 60_000L,
+                    timezoneId = "UTC",
+                    state = "SCHEDULED",
+                    createdAtUtc = baseUtc - i * 1_000L,
+                    updatedAtUtc = baseUtc - i * 1_000L
+                )
+            )
+        }
+
+        // Seed 1,000 conversation turns across LIVE and CHAT
+        repeat(1_000) { i ->
+            db.conversationDao().upsert(
+                com.example.data.local.ConversationTurnEntity(
+                    id = "perf_turn_$i",
+                    sessionId = "shared_perf_session",
+                    speaker = if (i % 2 == 0) "USER" else "ASSISTANT",
+                    text = "Shared conversation turn #$i",
+                    source = if (i % 4 < 2) "live" else "text",
+                    createdAtUtc = baseUtc - (1_000 - i) * 1_000L,
+                    updatedAtUtc = baseUtc - (1_000 - i) * 1_000L
+                )
+            )
+        }
+
+        val activeTasks = repository.tasksFlow.first()
+        val activeReminders = repository.remindersFlow.first()
+        val totalTurns = repository.conversationTurnCountFlow.first()
+        val firstWindow = repository.observeConversationTurnsWindowed(80).first()
+        val expandedWindow = repository.observeConversationTurnsWindowed(160).first()
+
+        assertEquals(500, activeTasks.size)
+        assertEquals(300, activeReminders.size)
+        assertEquals(1_000, totalTurns)
+        assertEquals(80, firstWindow.size)
+        assertEquals(160, expandedWindow.size)
+        // Newest turn is first in DESC window query
+        assertEquals("Shared conversation turn #999", firstWindow.first().text)
+    }
 }
+
 

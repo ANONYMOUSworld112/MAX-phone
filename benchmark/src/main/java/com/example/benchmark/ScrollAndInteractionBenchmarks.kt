@@ -165,7 +165,20 @@ class ScrollAndInteractionBenchmarks {
                 device.wait(Until.hasObject(By.res("command_home_list")), 3_500L)
             }
         ) {
-            // Exercise Live stage UI controls & text-command composer transitions
+            // Exercise LIVE <-> CHAT mode switching and unified conversation scrolling
+            device.findObject(By.res("interaction_mode_chat"))?.let {
+                it.click()
+                device.waitForIdle()
+            }
+            device.findObject(By.res("unified_chat_list"))?.let { chatList ->
+                chatList.setGestureMargin(device.displayWidth / 8)
+                chatList.fling(Direction.DOWN)
+                device.waitForIdle()
+            }
+            device.findObject(By.res("interaction_mode_live"))?.let {
+                it.click()
+                device.waitForIdle()
+            }
             device.findObject(By.res("toggle_text_composer_button"))?.let {
                 it.click()
                 device.waitForIdle()

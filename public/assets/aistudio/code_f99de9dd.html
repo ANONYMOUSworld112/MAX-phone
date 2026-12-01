@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;background-color:#11131b;color:#e1e1ed;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {darkMode: "class", theme: {extend: {colors: {"tertiary-fixed-dim": "#c8c6c4", "on-primary-fixed": "#1c1c19", "on-secondary-container": "#bbb8b5", primary: "#c9c6c2", tertiary: "#c8c6c4", "on-tertiary-fixed-variant": "#474745", "on-primary": "#31302e", "inverse-surface": "#e6e1e1", "surface-container-lowest": "#0f0e0e", "tertiary-fixed": "#e5e2e0", "surface-container-low": "#1d1b1b", "surface-variant": "#363434", secondary: "#c9c6c3", "on-tertiary-container": "#2a2a29", "inverse-primary": "#605e5b", background: "#141313", "on-tertiary-fixed": "#1c1c1b", "secondary-container": "#4a4947", surface: "#141313", "on-primary-fixed-variant": "#484744", "secondary-fixed": "#e5e2df", "primary-container": "#93908d", "error-container": "#93000a", "inverse-on-surface": "#323030", "on-background": "#e6e1e1", "on-surface": "#e6e1e1", "on-surface-variant": "#c9c6be", "on-secondary": "#31302f", "surface-tint": "#c9c6c2", "on-secondary-fixed-variant": "#484645", "outline-variant": "#484740", "on-tertiary": "#31302f", "on-error-container": "#ffdad6", "on-primary-container": "#2a2a27", "surface-container": "#211f1f", "surface-bright": "#3b3939", "on-error": "#690005", "primary-fixed": "#e6e2de", outline: "#939189", "surface-container-highest": "#363434", "surface-dim": "#141313", "primary-fixed-dim": "#c9c6c2", "surface-container-high": "#2b2a2a", "tertiary-container": "#92908f", "on-secondary-fixed": "#1c1b1a", error: "#ffb4ab", "secondary-fixed-dim": "#c9c6c3"}, borderRadius: {DEFAULT: "1rem", lg: "2rem", xl: "3rem", full: "9999px"}, spacing: {"space-md": "1rem", "space-xs": "0.25rem", "margin-mobile": "1rem", gutter: "1rem", margin: "1.25rem", "space-xl": "2rem", "space-lg": "1.5rem", "gutter-mobile": "0.75rem", "space-sm": "0.5rem"}, fontFamily: {"title-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "title-md": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"], "label-lg": ["Inter"], "label-sm": ["Inter"], "display-lg": ["Plus Jakarta Sans"], "label-md": ["Inter"], "body-lg": ["Inter"], "body-sm": ["Inter"], "body-md": ["Inter"], "display-lg-mobile": ["Plus Jakarta Sans"], headline: ["Plus Jakarta Sans"], display: ["Plus Jakarta Sans"], body: ["Inter"], label: ["Inter"]}, fontSize: {"title-lg": ["18px", {lineHeight: "24px", fontWeight: "600"}], "headline-md": ["20px", {lineHeight: "28px", letterSpacing: "-0.01em", fontWeight: "600"}], "title-md": ["16px", {lineHeight: "24px", fontWeight: "600"}], "headline-lg-mobile": ["24px", {lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "600"}], "headline-lg": ["28px", {lineHeight: "36px", letterSpacing: "-0.01em", fontWeight: "600"}], "label-lg": ["14px", {lineHeight: "20px", letterSpacing: "0.01em", fontWeight: "500"}], "label-sm": ["10px", {lineHeight: "14px", letterSpacing: "0.04em", fontWeight: "600"}], "display-lg": ["40px", {lineHeight: "48px", letterSpacing: "-0.02em", fontWeight: "600"}], "label-md": ["12px", {lineHeight: "16px", letterSpacing: "0.02em", fontWeight: "500"}], "body-lg": ["16px", {lineHeight: "24px", fontWeight: "400"}], "body-sm": ["12px", {lineHeight: "16px", fontWeight: "400"}], "body-md": ["14px", {lineHeight: "20px", fontWeight: "400"}], "display-lg-mobile": ["32px", {lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "600"}]}}}};</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body-md text-body-md min-h-screen flex flex-col antialiased selection:bg-primary selection:text-on-primary"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/85 backdrop-blur-xl shadow-[0_1px_12px_rgba(0,0,0,0.4)]"><div class="h-6 px-margin-mobile flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant select-none"><span>09:41</span><div class="flex items-center gap-1.5"><span class="material-symbols-outlined text-[14px]">signal_cellular_alt</span><span class="material-symbols-outlined text-[14px]">wifi</span><span class="material-symbols-outlined text-[14px]">battery_full</span></div></div><div class="h-14 px-margin-mobile flex items-center justify-between"><div class="flex items-center gap-space-sm"><img alt="MAX Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrBT_HdV9-NAuQ1Tdd6WvMBJvw36j9YwLVoN9nwlYs2BIyug8LOuHw9whWR8xMdRnmGuOQ_AKQHQOrOqwjjfn4sD5Ki6zZObHEaYl8UUejntmNtGt44Vw4UGwVRjpkwsKYpurV2JDaMXPZOKNNHzYh9YXh6Xw28mdFY1J-2KFhyKQ4ALiiYAYsGYtiJ_0zE7SVfZtXYMEfKSqbwBOeP86vjnD1g7bKH2T0-9F5pa69L5"/><div class="flex flex-col"><span class="font-label-sm text-label-sm text-primary tracking-widest uppercase">MAX AI</span><h1 class="font-title-md text-title-md text-on-surface leading-tight">Tasks</h1></div></div><div class="flex items-center gap-space-xs"><button class="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-primary transition-colors active:scale-95"><span class="material-symbols-outlined text-[20px]">search</span></button><div class="w-11 h-11 flex items-center justify-center"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCBPI89ANNOCsqa-ATzSfsQdufPwmVud9-9KosINtx7hO75Wi63J9LUzCXNqG5PEjhJ8jdO7WbwrPsuZxVx3Gj0VR63Ip_sVBl5r21jxVgRX2IiQ4KDG3tfUW6AEaBKrAGD5gJYUFww1BNCY2Ob6V_q379CEwcm2lnLd9gCUkvCbhv8cMC-oRr-tzGTPioPJMfvz-eh1CF67cBdBAacgudigpuYiOsRgIaK2NEXdf0"/></div></div></div></header><main class="flex-1 w-full pt-20 pb-24 px-margin-mobile bg-surface"><div class="flex flex-col w-full space-y-space-md">
+<!-- Top Greeting & Header Bar -->
+<div class="flex items-center justify-between pt-space-xs">
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-label-md text-on-surface-variant flex items-center gap-1.5">
+<span>Good morning, Elena</span>
+<span class="inline-block w-1.5 h-1.5 rounded-full bg-secondary"></span>
+</span>
+<div class="flex items-center gap-space-sm mt-0.5">
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface tracking-tight">Tasks</h2>
+<button class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-md text-label-md hover:text-primary active:scale-95 transition-all" type="button">
+<span>All categories</span>
+<span class="material-symbols-outlined text-[16px]">expand_more</span>
+</button>
+</div>
+</div>
+<div class="relative shrink-0">
+<div class="w-11 h-11 rounded-full overflow-hidden shadow-sm bg-surface-container-high p-0.5">
+<img alt="Elena profile portrait" class="w-full h-full rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCBPI89ANNOCsqa-ATzSfsQdufPwmVud9-9KosINtx7hO75Wi63J9LUzCXNqG5PEjhJ8jdO7WbwrPsuZxVx3Gj0VR63Ip_sVBl5r21jxVgRX2IiQ4KDG3tfUW6AEaBKrAGD5gJYUFww1BNCY2Ob6V_q379CEwcm2lnLd9gCUkvCbhv8cMC-oRr-tzGTPioPJMfvz-eh1CF67cBdBAacgudigpuYiOsRgIaK2NEXdf0"/>
+</div>
+<div class="absolute bottom-0 right-0 w-3 h-3 bg-secondary rounded-full ring-2 ring-surface"></div>
+</div>
+</div>
+<!-- Pinned Next Task / Focus Hero Card -->
+<div class="relative overflow-hidden rounded-xl bg-surface-container-low p-space-md shadow-md">
+<div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-secondary via-primary to-transparent opacity-80"></div>
+<div class="flex items-center justify-between mb-space-sm">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-primary font-semibold">Today · Up Next</span>
+</div>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px] text-secondary">schedule</span>
+        Starts in 45m
+      </span>
+</div>
+<div class="space-y-space-xs mb-space-md">
+<h3 class="font-title-lg text-title-lg text-on-surface font-semibold leading-snug">Review Q4 Product Roadmap with Engineering</h3>
+<div class="flex flex-wrap items-center gap-y-1 gap-x-2 font-body-sm text-body-sm text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[16px]">videocam</span>
+          Google Meet
+        </span>
+<span class="text-outline-variant">•</span>
+<span>10:00 AM – 11:00 AM</span>
+</div>
+</div>
+<div class="flex items-center gap-space-sm pt-space-xs">
+<button class="flex-1 flex items-center justify-center gap-2 py-2.5 px-space-md rounded-full bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-fixed-dim active:scale-98 transition-all shadow-sm" type="button">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">videocam</span>
+<span>Join meeting</span>
+</button>
+<button aria-label="Task options" class="w-10 h-10 flex items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:text-on-surface active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">more_vert</span>
+</button>
+</div>
+</div>
+<!-- Category Filter Chips -->
+<div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 -mx-margin-mobile px-margin-mobile">
+<button class="shrink-0 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label-md text-label-md font-semibold shadow-sm active:scale-95 transition-all" type="button">
+      All <span class="ml-1 opacity-70">8</span>
+</button>
+<button class="shrink-0 px-3.5 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all flex items-center gap-1.5" type="button">
+<span>Work</span>
+<span class="w-4 h-4 rounded-full bg-surface-container flex items-center justify-center text-[10px] text-on-surface-variant">4</span>
+</button>
+<button class="shrink-0 px-3.5 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all flex items-center gap-1.5" type="button">
+<span>Personal</span>
+<span class="w-4 h-4 rounded-full bg-surface-container flex items-center justify-center text-[10px] text-on-surface-variant">2</span>
+</button>
+<button class="shrink-0 px-3.5 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant font-label-md text-label-md hover:text-on-surface active:scale-95 transition-all flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[14px] text-secondary">auto_awesome</span>
+<span>AI Project</span>
+<span class="w-4 h-4 rounded-full bg-surface-container flex items-center justify-center text-[10px] text-on-surface-variant">2</span>
+</button>
+</div>
+<!-- Clean Task List Section -->
+<div class="flex flex-col space-y-2">
+<div class="flex items-center justify-between px-1">
+<span class="font-label-sm text-label-sm tracking-wider uppercase text-on-surface-variant font-semibold">Priority Action Items</span>
+<span class="font-label-sm text-label-sm text-secondary">4 remaining</span>
+</div>
+<!-- Task Item 1: High Priority AI team OKRs -->
+<div class="task-row flex items-start gap-space-sm p-3.5 rounded-xl bg-surface-container-low active:bg-surface-container transition-all group cursor-pointer">
+<button aria-checked="false" aria-label="Mark task complete" class="mt-0.5 shrink-0 w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center text-transparent hover:text-primary transition-all" role="checkbox" type="button">
+<span class="material-symbols-outlined text-[16px]">check</span>
+</button>
+<div class="flex-1 min-w-0 space-y-1">
+<div class="flex items-center justify-between gap-2">
+<p class="font-title-md text-title-md text-on-surface font-medium truncate">Draft quarterly OKRs for the AI team</p>
+<span class="shrink-0 flex items-center text-secondary" title="High Priority">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">flag</span>
+</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-label-md text-label-md text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[14px]">alarm</span>
+            2:00 PM
+          </span>
+<span class="text-outline-variant">•</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-tertiary text-label-sm font-medium">AI Project</span>
+<span class="text-outline-variant">•</span>
+<span class="inline-flex items-center gap-1 text-label-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-[13px]">checklist</span>
+            3/5 subtasks
+          </span>
+</div>
+<!-- Micro progress track -->
+<div class="w-full bg-surface-container h-1 rounded-full overflow-hidden mt-1.5">
+<div class="bg-secondary h-full rounded-full" style="width: 60%;"></div>
+</div>
+</div>
+</div>
+<!-- Task Item 2: Urgent Firebase Staging Build -->
+<div class="task-row flex items-start gap-space-sm p-3.5 rounded-xl bg-surface-container-low active:bg-surface-container transition-all group cursor-pointer">
+<button aria-checked="false" aria-label="Mark task complete" class="mt-0.5 shrink-0 w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center text-transparent hover:text-primary transition-all" role="checkbox" type="button">
+<span class="material-symbols-outlined text-[16px]">check</span>
+</button>
+<div class="flex-1 min-w-0 space-y-1">
+<div class="flex items-center justify-between gap-2">
+<p class="font-title-md text-title-md text-on-surface font-medium truncate">Deploy staging build to Firebase</p>
+<span class="shrink-0 flex items-center text-error" title="Urgent Priority">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">priority_high</span>
+</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-label-md text-label-md text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-error">
+<span class="material-symbols-outlined text-[14px]">schedule</span>
+            Due 4:30 PM
+          </span>
+<span class="text-outline-variant">•</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm">DevOps</span>
+</div>
+</div>
+</div>
+<!-- Task Item 3: Submit expense report -->
+<div class="task-row flex items-start gap-space-sm p-3.5 rounded-xl bg-surface-container-low active:bg-surface-container transition-all group cursor-pointer">
+<button aria-checked="false" aria-label="Mark task complete" class="mt-0.5 shrink-0 w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center text-transparent hover:text-primary transition-all" role="checkbox" type="button">
+<span class="material-symbols-outlined text-[16px]">check</span>
+</button>
+<div class="flex-1 min-w-0 space-y-1">
+<div class="flex items-center justify-between gap-2">
+<p class="font-title-md text-title-md text-on-surface font-medium truncate">Submit expense report for Nov</p>
+<span class="shrink-0 flex items-center text-on-surface-variant opacity-60" title="Normal Priority">
+<span class="material-symbols-outlined text-[16px]">flag</span>
+</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-label-md text-label-md text-on-surface-variant">
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">schedule</span>
+            6:00 PM
+          </span>
+<span class="text-outline-variant">•</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-label-sm">Finance</span>
+</div>
+</div>
+</div>
+<!-- Task Item 4: Slides for Gemini demo -->
+<div class="task-row flex items-start gap-space-sm p-3.5 rounded-xl bg-surface-container-low active:bg-surface-container transition-all group cursor-pointer">
+<button aria-checked="false" aria-label="Mark task complete" class="mt-0.5 shrink-0 w-5 h-5 rounded-full bg-surface-container-high flex items-center justify-center text-transparent hover:text-primary transition-all" role="checkbox" type="button">
+<span class="material-symbols-outlined text-[16px]">check</span>
+</button>
+<div class="flex-1 min-w-0 space-y-1">
+<div class="flex items-center justify-between gap-2">
+<p class="font-title-md text-title-md text-on-surface font-medium truncate">Prepare slides for Gemini integration demo</p>
+<span class="shrink-0 flex items-center text-secondary" title="High Priority">
+<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">flag</span>
+</span>
+</div>
+<div class="flex flex-wrap items-center gap-x-2 gap-y-1 font-label-md text-label-md text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[14px]">event</span>
+            Tomorrow
+          </span>
+<span class="text-outline-variant">•</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-tertiary text-label-sm font-medium">AI Project</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Prompt Box / Quick Task AI Input -->
+<div class="rounded-xl bg-surface-container-low p-space-md space-y-3 relative overflow-hidden shadow-lg">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+<span class="font-label-sm text-label-sm font-semibold tracking-wider text-primary uppercase">MAX Intelligence</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+        Ready
+      </span>
+</div>
+<!-- Input Box -->
+<div class="space-y-1.5">
+<div class="relative rounded-lg bg-surface-container p-2.5">
+<input class="w-full bg-transparent text-on-surface placeholder:text-on-surface-variant font-body-md text-body-md focus:outline-none" placeholder="Add a task or ask MAX to break down a project..." type="text"/>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant px-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[14px] text-secondary">mic</span>
+        Say <span class="text-primary font-medium">"Hey MAX"</span> or type your task instructions
+      </p>
+</div>
+<!-- Model Tag -->
+<div class="flex items-center gap-1.5 py-1 px-2.5 rounded bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px] text-secondary">neurology</span>
+<span class="truncate">Gemini 1.5 Pro · Multimodal reasoning &amp; task breakdown</span>
+</div>
+<!-- Actions Bar -->
+<div class="flex items-center justify-between pt-1">
+<div class="flex items-center gap-2">
+<button aria-label="Attach context" class="w-9 h-9 flex items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:text-primary active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]">attach_file</span>
+</button>
+<button aria-label="Set priority tag" class="w-9 h-9 flex items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:text-primary active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]">label</span>
+</button>
+</div>
+<div class="flex items-center gap-2">
+<button aria-label="Voice input" class="w-10 h-10 flex items-center justify-center rounded-full bg-surface-container-high text-primary hover:bg-surface-bright active:scale-95 transition-all" id="mic-action-btn" type="button">
+<span class="material-symbols-outlined text-[20px]">mic</span>
+</button>
+<button class="flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-fixed-dim active:scale-95 transition-all shadow-sm" type="button">
+<span class="material-symbols-outlined text-[18px]">add</span>
+<span>Add task</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<script>
+  (function() {
+    // Dynamic micro-interaction for task completion checkboxes
+    const checkboxes = document.querySelectorAll('button[role="checkbox"]');
+    checkboxes.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isChecked = btn.getAttribute('aria-checked') === 'true';
+        btn.setAttribute('aria-checked', !isChecked);
+        
+        const row = btn.closest('.task-row');
+        const text = row ? row.querySelector('.font-title-md') : null;
+        
+        if (!isChecked) {
+          btn.classList.remove('bg-surface-container-high', 'text-transparent');
+          btn.classList.add('bg-secondary', 'text-on-secondary');
+          if (text) {
+            text.classList.add('line-through', 'opacity-50');
+          }
+        } else {
+          btn.classList.add('bg-surface-container-high', 'text-transparent');
+          btn.classList.remove('bg-secondary', 'text-on-secondary');
+          if (text) {
+            text.classList.remove('line-through', 'opacity-50');
+          }
+        }
+      });
+    });
+
+    // Mic action pulse micro-feedback
+    const micBtn = document.getElementById('mic-action-btn');
+    if (micBtn) {
+      micBtn.addEventListener('click', () => {
+        micBtn.classList.toggle('bg-secondary');
+        micBtn.classList.toggle('text-on-secondary');
+        micBtn.classList.toggle('text-primary');
+      });
+    }
+
+    // Ensure the Tasks tab in app shell is marked active visually
+    const taskNav = document.querySelector('nav a[data-path="tasks"]');
+    if (taskNav) {
+      document.querySelectorAll('nav a').forEach(a => {
+        a.classList.remove('text-primary', 'font-semibold');
+        a.classList.add('text-on-surface-variant');
+      });
+      taskNav.classList.add('text-primary', 'font-semibold');
+      taskNav.classList.remove('text-on-surface-variant');
+    }
+  })();
+</script></main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface-container-low/95 backdrop-blur-xl shadow-[0_-4px_24px_rgba(0,0,0,0.6)]" data-active-classes="text-primary font-semibold"><div class="h-16 px-space-xs grid grid-cols-5 items-center justify-items-center"><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="home" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">mic</span></div><span class="font-label-sm text-label-sm tracking-tight">Home</span></a><a aria-current="page" class="flex flex-col items-center justify-center w-full h-12 transition-all active:scale-95 relative text-primary font-semibold" data-path="tasks" href="#"><div class="relative flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">check_box</span><span class="absolute top-0 right-1 px-1 bg-secondary text-on-secondary rounded-full font-label-sm text-[9px] leading-none py-0.5 min-w-[14px] text-center font-bold">3</span></div><span class="font-label-sm text-label-sm tracking-tight">Tasks</span></a><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="calendar" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">calendar_today</span></div><span class="font-label-sm text-label-sm tracking-tight">Calendar</span></a><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="studio" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">auto_awesome</span></div><span class="font-label-sm text-label-sm tracking-tight">Studio</span></a><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="more" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">more_horiz</span></div><span class="font-label-sm text-label-sm tracking-tight">More</span></a></div></nav></body></html>

@@ -8,7 +8,13 @@ import androidx.room.PrimaryKey
 import java.util.UUID
 
 @Immutable
-@Entity(tableName = "tasks")
+@Entity(
+    tableName = "tasks",
+    indices = [
+        Index(value = ["deleted", "status", "priority", "createdAtUtc"]),
+        Index(value = ["deleted", "category"])
+    ]
+)
 data class TaskEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -129,7 +135,12 @@ data class TaskStepEntity(
 )
 
 @Immutable
-@Entity(tableName = "reminders")
+@Entity(
+    tableName = "reminders",
+    indices = [
+        Index(value = ["deleted", "state", "triggerAtUtc"])
+    ]
+)
 data class ReminderEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -148,7 +159,12 @@ data class ReminderEntity(
 )
 
 @Immutable
-@Entity(tableName = "notes")
+@Entity(
+    tableName = "notes",
+    indices = [
+        Index(value = ["deleted", "updatedAtUtc"])
+    ]
+)
 data class NoteEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -162,7 +178,12 @@ data class NoteEntity(
 )
 
 @Immutable
-@Entity(tableName = "ideas")
+@Entity(
+    tableName = "ideas",
+    indices = [
+        Index(value = ["deleted", "createdAtUtc"])
+    ]
+)
 data class IdeaEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -190,7 +211,12 @@ data class VocabularyEntity(
 )
 
 @Immutable
-@Entity(tableName = "shopping_items")
+@Entity(
+    tableName = "shopping_items",
+    indices = [
+        Index(value = ["deleted", "bought", "createdAtUtc"])
+    ]
+)
 data class ShoppingItemEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -205,7 +231,12 @@ data class ShoppingItemEntity(
 )
 
 @Immutable
-@Entity(tableName = "expenses")
+@Entity(
+    tableName = "expenses",
+    indices = [
+        Index(value = ["deleted", "occurredAtUtc"])
+    ]
+)
 data class ExpenseEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -266,7 +297,13 @@ data class SyncOutboxEntity(
 )
 
 @Immutable
-@Entity(tableName = "conversation_turns")
+@Entity(
+    tableName = "conversation_turns",
+    indices = [
+        Index(value = ["deleted", "createdAtUtc"]),
+        Index(value = ["sessionId"])
+    ]
+)
 data class ConversationTurnEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",
@@ -280,7 +317,12 @@ data class ConversationTurnEntity(
 )
 
 @Immutable
-@Entity(tableName = "user_memories")
+@Entity(
+    tableName = "user_memories",
+    indices = [
+        Index(value = ["deleted", "pinned", "updatedAtUtc"])
+    ]
+)
 data class UserMemoryEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val ownerUserId: String = "guest",

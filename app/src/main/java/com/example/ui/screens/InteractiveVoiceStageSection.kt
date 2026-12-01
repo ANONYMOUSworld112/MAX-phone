@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -35,7 +36,10 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -54,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.remote.GeminiLiveConnectionState
 import com.example.data.remote.GeminiLiveUiState
 import com.example.data.remote.LiveSpeaker
@@ -83,6 +89,8 @@ import com.example.ui.components.TalkButtonState
 import com.example.ui.components.rememberTalkButtonAnimationController
 import com.example.ui.components.resolveTalkButtonState
 import com.example.ui.theme.MonoFontFamily
+import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -133,408 +141,437 @@ internal fun InteractiveVoiceAssistantStage(
     val isListeningVisual = effectiveState == TalkButtonState.LISTENING
     val isProcessingVisual = effectiveState == TalkButtonState.PROCESSING
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(
-            width = if (effectiveState != TalkButtonState.IDLE) 1.5.dp else 1.dp,
-            color = anim.borderColor
-        ),
-        modifier = Modifier.fillMaxWidth()
+    var elapsedSeconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(liveState.connectionState, liveState.sessionStartedAtUtc) {
+        if (liveState.connectionState == GeminiLiveConnectionState.LIVE && liveState.sessionStartedAtUtc > 0L) {
+            while (true) {
+                elapsedSeconds = ((System.currentTimeMillis() - liveState.sessionStartedAtUtc) / 1000L).coerceAtLeast(0L)
+                delay(1_000L)
+            }
+        } else if (liveState.connectionState == GeminiLiveConnectionState.IDLE) {
+            elapsedSeconds = 0L
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
+        // Concentric Ambient Sound Rings + Central Metallic Voice Orb (code_0ae7758b.html & code_06c1640a.html)
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .height(216.dp)
         ) {
-            // 3-State Interactive Switcher & Live Indicator: Idle | Listening | Processing
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.testTag("voice_mode_switcher")
-            ) {
-                Row(
-                    modifier = Modifier.padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(
-                        Triple(TalkButtonState.IDLE, Icons.Rounded.GraphicEq, "mode_pill_idle"),
-                        Triple(TalkButtonState.LISTENING, Icons.Rounded.Mic, "mode_pill_listening"),
-                        Triple(TalkButtonState.PROCESSING, Icons.Rounded.AutoAwesome, "mode_pill_processing")
-                    ).forEach { (pillState, pillIcon, tag) ->
-                        val selected = effectiveState == pillState
-                        val pillAccent = when (pillState) {
-                            TalkButtonState.IDLE -> MaterialTheme.colorScheme.secondary
-                            TalkButtonState.LISTENING -> MaterialTheme.colorScheme.primary
-                            TalkButtonState.PROCESSING -> MaterialTheme.colorScheme.tertiary
-                        }
-                        Surface(
-                            onClick = {
-                                when (pillState) {
-                                    TalkButtonState.IDLE -> {
-                                        previewState = TalkButtonState.IDLE
-                                        if (isLive || isConnecting) onStopGeminiLive()
-                                    }
-                                    TalkButtonState.LISTENING -> {
-                                        previewState = TalkButtonState.LISTENING
-                                        if (isActivelySpeaking) {
-                                            onSwitchToListening()
-                                        }
-                                    }
-                                    TalkButtonState.PROCESSING -> {
-                                        previewState = TalkButtonState.PROCESSING
-                                        if (!isLive && !speechState.isSpeaking && commandStage !is CommandStage.Processing) {
-                                            onSpeakBriefing()
-                                        }
-                                    }
-                                }
-                            },
-                            color = if (selected) pillAccent.copy(alpha = 0.22f) else Color.Transparent,
-                            shape = RoundedCornerShape(999.dp),
-                            border = if (selected) BorderStroke(1.dp, pillAccent.copy(alpha = 0.75f)) else null,
-                            modifier = Modifier.testTag(tag)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = pillIcon,
-                                    contentDescription = "${pillState.displayLabel} state",
-                                    tint = if (selected) pillAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = pillState.displayLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val maxR = size.minDimension * 0.48f
+                val baseR = size.minDimension * 0.30f * anim.effectiveScale
 
-            // State-Driven Animated Talk Button Canvas + Interactive Target
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(176.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val baseR = size.minDimension * 0.31f * anim.effectiveScale
-
-                    // 1. Ambient radial halo
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                anim.coreColor.copy(alpha = anim.glowAlpha),
-                                anim.accentColor.copy(alpha = anim.glowAlpha * 0.42f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = size.minDimension * 0.54f * anim.stateScale
+                // 1. Soft radial obsidian-stone backlight glow
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFC9C6C2).copy(alpha = if (effectiveState == TalkButtonState.IDLE) 0.14f else 0.24f),
+                            Color(0xFF93908D).copy(alpha = 0.08f),
+                            Color.Transparent
                         ),
-                        radius = size.minDimension * 0.54f * anim.stateScale,
-                        center = center
-                    )
-
-                    // 2. Listening expanding sonar radar rings (runs only when active)
-                    if (anim.listeningSonarAlpha > 0.01f) {
-                        for (ring in 0 until 2) {
-                            val t = (anim.radarProgress + ring / 2f) % 1f
-                            val radius = baseR * 0.94f + t * (size.minDimension * 0.32f)
-                            val alpha = (1f - t) * 0.62f * anim.listeningSonarAlpha
-                            drawCircle(
-                                color = (if (ring % 2 == 0) anim.coreColor else anim.accentColor).copy(alpha = alpha),
-                                radius = radius,
-                                center = center,
-                                style = Stroke(width = anim.ringStrokeDp.dp.toPx())
-                            )
-                        }
-                        val dotCount = 6
-                        val orbitR = baseR * 1.16f
-                        for (d in 0 until dotCount) {
-                            val angle = anim.wavePhase + d * (2f * PI.toFloat() / dotCount)
-                            val dx = center.x + cos(angle) * orbitR
-                            val dy = center.y + sin(angle) * orbitR
-                            drawCircle(
-                                color = anim.accentColor.copy(alpha = 0.82f * anim.listeningSonarAlpha),
-                                radius = (if (isListeningVisual) 3.5.dp else 2.dp).toPx(),
-                                center = Offset(dx, dy)
-                            )
-                        }
-                    }
-
-                    // 3. Processing orbital sweep arcs
-                    if (anim.processingOrbitAlpha > 0.01f) {
-                        val orbitRadius = baseR * 1.22f
-                        val arcTopLeft = Offset(center.x - orbitRadius, center.y - orbitRadius)
-                        val arcSize = Size(orbitRadius * 2f, orbitRadius * 2f)
-
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    anim.coreColor.copy(alpha = 0.90f * anim.processingOrbitAlpha),
-                                    anim.accentColor.copy(alpha = 0.95f * anim.processingOrbitAlpha)
-                                ),
-                                center = center
-                            ),
-                            startAngle = anim.orbitAngleDegrees,
-                            sweepAngle = 210f,
-                            useCenter = false,
-                            topLeft = arcTopLeft,
-                            size = arcSize,
-                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-
-                        val innerOrbitR = baseR * 1.07f
-                        drawArc(
-                            color = anim.highlightColor.copy(alpha = 0.75f * anim.processingOrbitAlpha),
-                            startAngle = -anim.orbitAngleDegrees * 1.35f,
-                            sweepAngle = 115f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - innerOrbitR, center.y - innerOrbitR),
-                            size = Size(innerOrbitR * 2f, innerOrbitR * 2f),
-                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-
-                    // 4. Core iridescent talk orb
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(anim.highlightColor, anim.coreColor, anim.deepColor),
-                            center = Offset(center.x - baseR * 0.24f, center.y - baseR * 0.24f),
-                            radius = baseR * 1.28f
-                        ),
-                        radius = baseR * 0.88f,
-                        center = center
-                    )
-
-                    // 5. Crisp inner rim highlight
-                    drawCircle(
-                        color = Color.White.copy(alpha = if (effectiveState == TalkButtonState.IDLE) 0.28f else 0.45f),
-                        radius = baseR * 0.88f,
                         center = center,
-                        style = Stroke(width = 1.5.dp.toPx())
-                    )
+                        radius = maxR * 1.15f
+                    ),
+                    radius = maxR * 1.15f,
+                    center = center
+                )
 
-                    // 6. Live harmonic equalizer bars inside core during Processing/Speaking
-                    if (isProcessingVisual && !isConnecting && commandStage !is CommandStage.Processing) {
-                        val barCount = 7
-                        val spacing = 7.5.dp.toPx()
-                        val startX = center.x - ((barCount - 1) * spacing) / 2f
-                        for (b in 0 until barCount) {
-                            val distFromCenter = kotlin.math.abs(b - (barCount - 1) / 2f) / ((barCount - 1) / 2f)
-                            val bell = 1f - distFromCenter * 0.50f
-                            val wave = (sin(anim.wavePhase * 3.0f + b * 0.9f) + 1f) / 2f
-                            val h = (10.dp.toPx() + 26.dp.toPx() * wave * bell) * anim.processingOrbitAlpha
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.95f * anim.processingOrbitAlpha),
-                                start = Offset(startX + b * spacing, center.y - h / 2f),
-                                end = Offset(startX + b * spacing, center.y + h / 2f),
-                                strokeWidth = 3.5.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
+                // 2. Three concentric sound rings matching code_06c1640a.html (280/236/192 proportions)
+                val ringRadii = floatArrayOf(maxR * 0.96f, maxR * 0.81f, maxR * 0.66f)
+                val ringAlphas = floatArrayOf(0.18f, 0.28f, 0.42f)
+                for (i in ringRadii.indices) {
+                    val dynamicOffset = if (anim.listeningSonarAlpha > 0.01f) {
+                        val t = (anim.radarProgress + i * 0.33f) % 1f
+                        t * 10.dp.toPx() * anim.listeningSonarAlpha
+                    } else {
+                        0f
+                    }
+                    drawCircle(
+                        color = Color(0xFF484740).copy(alpha = ringAlphas[i]),
+                        radius = ringRadii[i] + dynamicOffset,
+                        center = center,
+                        style = Stroke(width = (1.1f + i * 0.25f).dp.toPx())
+                    )
+                }
+
+                // 3. Processing orbital sweep arcs
+                if (anim.processingOrbitAlpha > 0.01f) {
+                    val orbitRadius = baseR * 1.24f
+                    val arcTopLeft = Offset(center.x - orbitRadius, center.y - orbitRadius)
+                    val arcSize = Size(orbitRadius * 2f, orbitRadius * 2f)
+
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                anim.coreColor.copy(alpha = 0.85f * anim.processingOrbitAlpha),
+                                anim.accentColor.copy(alpha = 0.95f * anim.processingOrbitAlpha)
+                            ),
+                            center = center
+                        ),
+                        startAngle = anim.orbitAngleDegrees,
+                        sweepAngle = 210f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // 4. Outer metallic ring container (#211F1F -> #141313)
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFF2B2A2A), Color(0xFF141313)),
+                        start = Offset(center.x - baseR, center.y - baseR),
+                        end = Offset(center.x + baseR, center.y + baseR)
+                    ),
+                    radius = baseR * 1.05f,
+                    center = center
+                )
+                drawCircle(
+                    color = Color(0xFFC9C6C2).copy(alpha = if (effectiveState == TalkButtonState.IDLE) 0.22f else 0.45f),
+                    radius = baseR * 1.05f,
+                    center = center,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+
+                // 5. Inner recessed orb core (#2B2A2A -> #1D1B1B)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            if (isListeningVisual) Color(0xFF363434) else Color(0xFF2B2A2A),
+                            Color(0xFF1D1B1B),
+                            Color(0xFF0F0E0E)
+                        ),
+                        center = Offset(center.x - baseR * 0.2f, center.y - baseR * 0.2f),
+                        radius = baseR * 0.95f
+                    ),
+                    radius = baseR * 0.78f,
+                    center = center
+                )
+                drawCircle(
+                    color = Color(0xFF484740).copy(alpha = 0.55f),
+                    radius = baseR * 0.78f,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+
+                // 6. Live harmonic equalizer bars inside core when listening or processing (code_06c1640a.html)
+                if ((isListeningVisual || isProcessingVisual) && !isConnecting) {
+                    val barCount = 5
+                    val spacing = 10.dp.toPx()
+                    val startX = center.x - ((barCount - 1) * spacing) / 2f
+                    val baseHeights = floatArrayOf(14f, 26f, 36f, 22f, 12f)
+                    for (b in 0 until barCount) {
+                        val wave = if (anim.wavePhase != 0f) {
+                            0.75f + 0.45f * ((sin(anim.wavePhase * 2.6f + b * 0.95f) + 1f) / 2f)
+                        } else {
+                            1f
                         }
+                        val h = (baseHeights[b].dp.toPx() * wave)
+                        drawLine(
+                            color = if (b == 2) Color(0xFFE6E1E1) else Color(0xFFC9C6C2).copy(alpha = 0.85f),
+                            start = Offset(startX + b * spacing, center.y - h / 2f - 6.dp.toPx()),
+                            end = Offset(startX + b * spacing, center.y + h / 2f - 6.dp.toPx()),
+                            strokeWidth = 4.5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
                     }
                 }
+            }
 
-                val orbIconTint = if (effectiveState == TalkButtonState.LISTENING && !isPaused) {
-                    Color.Black
-                } else {
-                    Color.White
-                }
-                val spinning = isConnecting || commandStage is CommandStage.Processing
-                FilledIconButton(
-                    onClick = {
-                        when {
-                            isConnecting -> onStopGeminiLive()
-                            (isActivelySpeaking || isLiveProcessing) && isLive -> onSwitchToListening()
-                            speechState.isSpeaking -> onSwitchToListening()
-                            isLive || isPaused -> onTogglePauseLive()
-                            previewState == TalkButtonState.PROCESSING -> onSpeakBriefing()
-                            else -> onStartGeminiLive()
-                        }
-                    },
-                    interactionSource = orbInteraction,
-                    modifier = Modifier
-                        .size(116.dp)
-                        .scale(anim.stateScale * anim.pressScale)
-                        .testTag("voice_orb_button"),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = orbIconTint
-                    )
-                ) {
+            val spinning = isConnecting || commandStage is CommandStage.Processing
+            FilledIconButton(
+                onClick = {
                     when {
-                        spinning -> CircularProgressIndicator(
-                            modifier = Modifier.size(36.dp),
-                            strokeWidth = 3.2.dp,
-                            color = Color.White
-                        )
-                        isPaused -> Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = "Resume Gemini Live",
-                            modifier = Modifier.size(44.dp)
-                        )
-                        effectiveState == TalkButtonState.PROCESSING -> Unit
-                        effectiveState == TalkButtonState.LISTENING -> Icon(
-                            Icons.Rounded.Mic,
-                            contentDescription = "Listening — tap to pause or stop",
-                            modifier = Modifier.size(44.dp)
-                        )
-                        else -> Icon(
-                            Icons.Rounded.Mic,
-                            contentDescription = "Idle — tap to start talking with MAX",
-                            modifier = Modifier.size(40.dp)
-                        )
+                        isConnecting -> onStopGeminiLive()
+                        (isActivelySpeaking || isLiveProcessing) && isLive -> onSwitchToListening()
+                        speechState.isSpeaking -> onSwitchToListening()
+                        isLive || isPaused -> onTogglePauseLive()
+                        previewState == TalkButtonState.PROCESSING -> onSpeakBriefing()
+                        else -> onStartGeminiLive()
                     }
-                }
-            }
-
-            // Live State Badge Pill
-            Surface(
-                color = anim.coreColor.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.dp, anim.coreColor.copy(alpha = 0.45f)),
-                modifier = Modifier.testTag("talk_state_indicator_pill")
+                },
+                interactionSource = orbInteraction,
+                modifier = Modifier
+                    .size(124.dp)
+                    .scale(anim.stateScale * anim.pressScale)
+                    .testTag("voice_orb_button"),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = Color(0xFFE6E1E1)
+                )
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
+                when {
+                    spinning -> CircularProgressIndicator(
+                        modifier = Modifier.size(34.dp),
+                        strokeWidth = 3.dp,
+                        color = Color(0xFFE6E1E1)
+                    )
+                    isPaused -> Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Resume Gemini Live",
+                        modifier = Modifier.size(40.dp)
+                    )
+                    isListeningVisual || isProcessingVisual -> Box(
+                        contentAlignment = Alignment.BottomCenter,
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(anim.coreColor)
-                    )
-                    Text(
-                        text = if (isPaused) "PAUSED" else effectiveState.badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                        fontWeight = FontWeight.Bold,
-                        color = anim.coreColor
-                    )
-                }
-            }
-
-            // Dynamic Status Headline & Subline
-            val headline = when {
-                isConnecting -> "Connecting to Gemini Live..."
-                isLiveProcessing -> "MAX is thinking & running tools..."
-                commandStage is CommandStage.Processing -> "Processing your command..."
-                isPaused -> "Voice assistant paused"
-                isActivelySpeaking -> "MAX is speaking..."
-                isActivelyListening -> "Listening to you..."
-                isProcessingVisual -> "Processing & Voice Briefing"
-                isListeningVisual -> "Ready to listen live"
-                else -> "Tap to talk live with MAX"
-            }
-            val subline = when {
-                !isOnline && !isProcessingVisual -> "Offline — tap Processing for a local briefing, or use Tasks & Tools."
-                privateMode -> "Private Mode active • Spoken TTS is muted."
-                isLiveProcessing -> "Tap the orb or Interrupt anytime to redirect MAX."
-                commandStage is CommandStage.Processing -> "Validating intent and preparing safe actions."
-                isActivelySpeaking && isLive -> "Mic is echo-shielded while MAX speaks — tap orb or Interrupt to speak over MAX."
-                speechState.isSpeaking -> "Speaking your live activity status — tap orb to stop."
-                isActivelyListening -> "Speak naturally: add tasks, mark reminders done, search, or open any tool."
-                isProcessingVisual -> "Tap the orb for a spoken briefing of tasks, countdowns, and completions."
-                else -> "Tap the orb for Go Live, or use the mic button below for multi-intent voice parsing."
-            }
-
-            Text(
-                text = headline,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = subline,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-
-            // Live Real-Time Caption Bubble (Listening draft or Speaking subtitle)
-            val activeCaption = when {
-                speechState.isSpeaking && speechState.spokenText.isNotBlank() -> speechState.spokenText
-                isActivelySpeaking && liveState.liveOutputDraft.isNotBlank() -> liveState.liveOutputDraft
-                isActivelyListening && liveState.liveInputDraft.isNotBlank() -> liveState.liveInputDraft
-                !isLive && !latestMonitorAnnouncement.isNullOrBlank() && isProcessingVisual -> latestMonitorAnnouncement
-                else -> null
-            }
-            AnimatedVisibility(visible = activeCaption != null) {
-                Surface(
-                    color = anim.coreColor.copy(alpha = 0.13f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, anim.coreColor.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("live_voice_caption_strip")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .fillMaxSize()
+                            .padding(bottom = 22.dp)
                     ) {
                         Icon(
-                            imageVector = if (isProcessingVisual) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Mic,
-                            contentDescription = null,
-                            tint = anim.coreColor,
-                            modifier = Modifier.size(18.dp)
+                            Icons.Rounded.GraphicEq,
+                            contentDescription = "Active voice waveform",
+                            tint = Color(0xFFC9C6C2).copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
                         )
-                        Text(
-                            text = activeCaption.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isActivelySpeaking || isLiveProcessing) {
-                            TextButton(
-                                onClick = onSwitchToListening,
-                                modifier = Modifier.testTag("interrupt_to_listen_button")
-                            ) {
-                                Text("Interrupt", style = MaterialTheme.typography.labelMedium)
+                    }
+                    else -> Icon(
+                        Icons.Rounded.Mic,
+                        contentDescription = "Idle — tap to start talking with MAX",
+                        tint = Color(0xFFE6E1E1),
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+        }
+
+        // Waveform Preset & State Switcher Pill Bar: [ Pulse (Idle) | Fluid (Listening) | Ripple (Processing) ]
+        // Preserves mode_pill_idle, mode_pill_listening, mode_pill_processing test tags!
+        Surface(
+            color = Color(0xFF1D1B1B).copy(alpha = 0.92f),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.testTag("voice_mode_switcher")
+        ) {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    Triple(TalkButtonState.IDLE, Icons.Rounded.Tune, "Pulse" to "mode_pill_idle"),
+                    Triple(TalkButtonState.LISTENING, Icons.Rounded.Waves, "Fluid" to "mode_pill_listening"),
+                    Triple(TalkButtonState.PROCESSING, Icons.Rounded.RadioButtonChecked, "Ripple" to "mode_pill_processing")
+                ).forEach { (pillState, pillIcon, labelAndTag) ->
+                    val (presetLabel, tag) = labelAndTag
+                    val selected = effectiveState == pillState
+                    Surface(
+                        onClick = {
+                            when (pillState) {
+                                TalkButtonState.IDLE -> {
+                                    previewState = TalkButtonState.IDLE
+                                    if (isLive || isConnecting) onStopGeminiLive()
+                                }
+                                TalkButtonState.LISTENING -> {
+                                    previewState = TalkButtonState.LISTENING
+                                    if (isActivelySpeaking) {
+                                        onSwitchToListening()
+                                    }
+                                }
+                                TalkButtonState.PROCESSING -> {
+                                    previewState = TalkButtonState.PROCESSING
+                                    if (!isLive && !speechState.isSpeaking && commandStage !is CommandStage.Processing) {
+                                        onSpeakBriefing()
+                                    }
+                                }
                             }
+                        },
+                        color = if (selected) Color(0xFF2B2A2A) else Color.Transparent,
+                        shape = RoundedCornerShape(999.dp),
+                        border = if (selected) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.testTag(tag)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = pillIcon,
+                                contentDescription = "${pillState.displayLabel} ($presetLabel) state",
+                                tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = presetLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
+        }
 
-            // Voice persona selector chips (while idle)
-            if (liveState.connectionState == GeminiLiveConnectionState.IDLE ||
-                liveState.connectionState == GeminiLiveConnectionState.ERROR
+        // Status Indicator Pill ("00:00 · Active" or "MAX is listening...")
+        val timerFormatted = remember(elapsedSeconds) {
+            val mm = elapsedSeconds / 60
+            val ss = elapsedSeconds % 60
+            String.format(Locale.US, "%02d:%02d", mm, ss)
+        }
+        val statusPillText = when {
+            isConnecting -> "Connecting..."
+            isPaused -> "Paused · $timerFormatted"
+            isActivelySpeaking -> "MAX is speaking..."
+            isActivelyListening || isListeningVisual -> "MAX is listening..."
+            isProcessingVisual -> "Synthesizing response..."
+            isLive -> "$timerFormatted · Active"
+            else -> "00:00 · Active"
+        }
+
+        Surface(
+            color = Color(0xFF211F1F),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.testTag("talk_state_indicator_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+                Text(
+                    text = statusPillText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        // Headline & Latency Subline
+        val headline = when {
+            isConnecting -> "Connecting to MAX"
+            isLiveProcessing || commandStage is CommandStage.Processing -> "Understanding your request"
+            isPaused -> "Voice assistant paused"
+            isActivelySpeaking -> "MAX is responding"
+            isActivelyListening || isListeningVisual -> "MAX is listening..."
+            isProcessingVisual -> "Understanding your request"
+            else -> "Talk to MAX"
+        }
+        Text(
+            text = headline,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Bolt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (!isOnline) {
+                    "Offline Local Engine • Instant response"
+                } else if (privateMode) {
+                    "Private Mode • Spoken output muted"
+                } else {
+                    "Gemini 2.5 Pro Live  •  120ms latency"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.4.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Live Real-Time Caption Bubble (Listening draft or Speaking subtitle)
+        val activeCaption = when {
+            speechState.isSpeaking && speechState.spokenText.isNotBlank() -> speechState.spokenText
+            isActivelySpeaking && liveState.liveOutputDraft.isNotBlank() -> liveState.liveOutputDraft
+            isActivelyListening && liveState.liveInputDraft.isNotBlank() -> liveState.liveInputDraft
+            !isLive && !latestMonitorAnnouncement.isNullOrBlank() && isProcessingVisual -> latestMonitorAnnouncement
+            else -> null
+        }
+        AnimatedVisibility(visible = activeCaption != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("live_voice_caption_strip")
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    liveVoices.forEach { voice ->
-                        FilterChip(
-                            selected = liveState.selectedVoice == voice,
-                            onClick = { onSelectVoice(voice) },
-                            label = {
-                                Text(
-                                    voice.lowercase().replaceFirstChar { it.uppercase() },
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            modifier = Modifier.testTag("voice_chip_${voice.lowercase()}")
-                        )
+                    Icon(
+                        imageVector = if (isProcessingVisual) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = activeCaption.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isActivelySpeaking || isLiveProcessing) {
+                        TextButton(
+                            onClick = onSwitchToListening,
+                            modifier = Modifier.testTag("interrupt_to_listen_button")
+                        ) {
+                            Text("Interrupt", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
+                }
+            }
+        }
+
+        // Voice persona selector chips (while idle)
+        if (liveState.connectionState == GeminiLiveConnectionState.IDLE ||
+            liveState.connectionState == GeminiLiveConnectionState.ERROR
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                liveVoices.forEach { voice ->
+                    FilterChip(
+                        selected = liveState.selectedVoice == voice,
+                        onClick = { onSelectVoice(voice) },
+                        label = {
+                            Text(
+                                voice.lowercase().replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        modifier = Modifier.testTag("voice_chip_${voice.lowercase()}")
+                    )
                 }
             }
         }
@@ -566,125 +603,143 @@ internal fun GeminiLiveControlDock(
         animateContinuous = false
     )
 
-    Surface(
-        tonalElevation = 4.dp,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            color = Color(0xFF211F1F).copy(alpha = 0.94f),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            FilledTonalIconButton(
-                onClick = onToggleText,
+            Row(
                 modifier = Modifier
-                    .size(52.dp)
-                    .testTag("live_toggle_text_button"),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = if (isTextOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                )
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Rounded.Keyboard,
-                    contentDescription = if (isTextOpen) "Hide keyboard input" else "Type command"
-                )
-            }
-
-            if (!isActive) {
-                Button(
-                    onClick = onStartLive,
-                    interactionSource = dockInteraction,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dockAnim.coreColor,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .height(54.dp)
-                        .scale(dockAnim.stateScale * dockAnim.pressScale)
-                        .testTag("go_live_button"),
-                    shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-                ) {
-                    when (talkButtonState) {
-                        TalkButtonState.PROCESSING -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.4.dp,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Processing...", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        TalkButtonState.LISTENING -> {
-                            Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Listening...", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        TalkButtonState.IDLE -> {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Go Live", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
                 FilledTonalIconButton(
-                    onClick = onStartVoiceCommand,
+                    onClick = onToggleText,
                     modifier = Modifier
-                        .size(52.dp)
-                        .testTag("voice_command_mic_button"),
+                        .size(46.dp)
+                        .testTag("live_toggle_text_button"),
+                    shape = CircleShape,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = if (isVoiceParsing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = if (isVoiceParsing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (isVoiceParsing) Icons.Rounded.Close else Icons.Rounded.Mic,
-                        contentDescription = if (isVoiceParsing) "Cancel voice command" else "Speak multi-intent voice command"
-                    )
-                }
-            } else {
-                FilledTonalIconButton(
-                    onClick = onTogglePause,
-                    enabled = connectionState != GeminiLiveConnectionState.CONNECTING,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .testTag("live_pause_button"),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = if (connectionState == GeminiLiveConnectionState.PAUSED) {
+                        containerColor = if (isTextOpen) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            Color(0xFF1D1B1B)
                         },
-                        contentColor = if (connectionState == GeminiLiveConnectionState.PAUSED) {
+                        contentColor = if (isTextOpen) {
                             MaterialTheme.colorScheme.onPrimary
                         } else {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                 ) {
                     Icon(
-                        imageVector = if (connectionState == GeminiLiveConnectionState.PAUSED) Icons.Rounded.MicOff else Icons.Rounded.Pause,
-                        contentDescription = if (connectionState == GeminiLiveConnectionState.PAUSED) "Resume Live mic" else "Pause Live mic"
+                        Icons.Rounded.Keyboard,
+                        contentDescription = if (isTextOpen) "Hide keyboard input" else "Type command",
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
-                FilledIconButton(
-                    onClick = onEndLive,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .testTag("live_end_button"),
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) {
-                    Icon(Icons.Rounded.CallEnd, contentDescription = "End Gemini Live session")
+                if (!isActive) {
+                    Button(
+                        onClick = onStartLive,
+                        interactionSource = dockInteraction,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .height(50.dp)
+                            .scale(dockAnim.stateScale * dockAnim.pressScale)
+                            .testTag("go_live_button"),
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
+                    ) {
+                        when (talkButtonState) {
+                            TalkButtonState.PROCESSING -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Processing...", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            TalkButtonState.LISTENING -> {
+                                Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Listening...", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            TalkButtonState.IDLE -> {
+                                Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Go Live", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = onStartVoiceCommand,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .testTag("voice_command_mic_button"),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = if (isVoiceParsing) MaterialTheme.colorScheme.primary else Color(0xFF1D1B1B),
+                            contentColor = if (isVoiceParsing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (isVoiceParsing) Icons.Rounded.Close else Icons.Rounded.GraphicEq,
+                            contentDescription = if (isVoiceParsing) "Cancel voice command" else "Speak multi-intent voice command",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    FilledIconButton(
+                        onClick = onTogglePause,
+                        enabled = connectionState != GeminiLiveConnectionState.CONNECTING,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .testTag("live_pause_button"),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (connectionState == GeminiLiveConnectionState.PAUSED) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = if (connectionState == GeminiLiveConnectionState.PAUSED) "Resume Live mic" else "Pause Live mic",
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    FilledIconButton(
+                        onClick = onEndLive,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .testTag("live_end_button"),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Icon(
+                            Icons.Rounded.CallEnd,
+                            contentDescription = "End Gemini Live session",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -746,54 +801,80 @@ internal fun LiveTranscriptBubble(
 ) {
     when (item.speaker) {
         LiveSpeaker.USER -> {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
-                    modifier = Modifier.widthIn(max = 300.dp)
+            Surface(
+                color = Color(0xFF1D1B1B),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(
-                            text = "You",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                        )
-                        Text(
-                            text = item.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Y",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
+                    Text(
+                        text = "You: ${item.text}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
         LiveSpeaker.ASSISTANT -> {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.widthIn(max = 320.dp)
+            Surface(
+                color = Color(0xFF211F1F),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(
-                            text = "MAX Live",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = item.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
+                    Text(
+                        text = "MAX: ${item.text}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
         LiveSpeaker.SYSTEM -> {
             Surface(
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
-                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF1D1B1B),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -805,14 +886,14 @@ internal fun LiveTranscriptBubble(
                     Icon(
                         Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = item.text,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     if (item.operationId != null) {

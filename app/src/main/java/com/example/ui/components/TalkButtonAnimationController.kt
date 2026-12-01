@@ -103,20 +103,20 @@ class TalkButtonVisualFrame(
         get() = orbitAngleState.value
 }
 
-private val IdleCore = Color(0xFF2A2A32)
-private val IdleAccent = Color(0xFFD4D4DC)
-private val IdleDeep = Color(0xFF08080A)
-private val IdleHighlight = Color(0xFF6E6E7C)
+private val IdleCore = Color(0xFF211F1F)
+private val IdleAccent = Color(0xFFC9C6C2)
+private val IdleDeep = Color(0xFF0F0E0E)
+private val IdleHighlight = Color(0xFF93908D)
 
-private val ListeningCore = Color(0xFFE8E8F0)
-private val ListeningAccent = Color(0xFFFFFFFF)
-private val ListeningDeep = Color(0xFF3E3E48)
+private val ListeningCore = Color(0xFFC9C6C2)
+private val ListeningAccent = Color(0xFFE6E1E1)
+private val ListeningDeep = Color(0xFF211F1F)
 private val ListeningHighlight = Color(0xFFFFFFFF)
 
-private val ProcessingCore = Color(0xFFB8922A)
-private val ProcessingAccent = Color(0xFFE8CE7A)
-private val ProcessingDeep = Color(0xFF2E2206)
-private val ProcessingHighlight = Color(0xFFFFF2C6)
+private val ProcessingCore = Color(0xFF93908D)
+private val ProcessingAccent = Color(0xFFC9C6C2)
+private val ProcessingDeep = Color(0xFF1D1B1B)
+private val ProcessingHighlight = Color(0xFFE6E1E1)
 
 /**
  * Fast, lightweight state-driven animation controller for the Talk button.

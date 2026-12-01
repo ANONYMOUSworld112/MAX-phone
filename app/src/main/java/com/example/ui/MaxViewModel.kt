@@ -83,6 +83,11 @@ import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.TimeZone
 
+enum class InteractionMode {
+    LIVE,
+    CHAT
+}
+
 @Immutable
 sealed interface CommandStage {
     data object Idle : CommandStage
@@ -351,8 +356,21 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     }
 
+    private val _interactionMode = MutableStateFlow(InteractionMode.LIVE)
+    val interactionMode: StateFlow<InteractionMode> = _interactionMode.asStateFlow()
+
+    private val _conversationWindowLimit = MutableStateFlow(80)
+    val conversationWindowLimit: StateFlow<Int> = _conversationWindowLimit.asStateFlow()
+
+    val totalConversationTurnCount: StateFlow<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.conversationTurnCountFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val conversationTurns: StateFlow<List<ConversationTurnEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        repository.conversationTurnsFlow
+        _conversationWindowLimit
+            .flatMapLatest { limit -> repository.observeConversationTurnsWindowed(limit) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     }
 
@@ -494,7 +512,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private var lastSyncedUid: String? = null
     private val remindedActivityKeys: MutableSet<String> = Collections.synchronizedSet(mutableSetOf<String>())
     private var turnsSinceLastReflection: Int = 0
-    private val textSessionId: String = java.util.UUID.randomUUID().toString()
+    private val sharedConversationId: String = java.util.UUID.randomUUID().toString()
 
     init {
         // Immediately bridge DataStore preferences on Dispatchers.IO so MaxViewModel construction
@@ -916,7 +934,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val vocab = repository.getVocabularySnapshot()
             val learnedMemories = repository.getMemoriesSnapshot()
-            val recentTurns = repository.getRecentConversationTurns(10)
+            val recentTurns = repository.getRecentConversationTurns(16)
             val recentIntents = intentHistoryManager.getRecentSummariesSnapshot(_userSession.value.uid, 10)
             liveController.startLiveSession(
                 userSession = _userSession.value,
@@ -924,9 +942,23 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 memories = learnedMemories,
                 recentTurns = recentTurns,
                 recentIntentSummaries = recentIntents,
-                userProfilePrompt = preferences.value.buildAiProfilePromptBlock()
+                userProfilePrompt = preferences.value.buildAiProfilePromptBlock(),
+                sharedSessionId = sharedConversationId
             )
         }
+    }
+
+    fun setInteractionMode(mode: InteractionMode) {
+        if (_interactionMode.value == mode) return
+        _interactionMode.value = mode
+        viewModelScope.launch(Dispatchers.IO) {
+            val recent = repository.getRecentConversationTurns(40)
+            liveController.syncSharedConversationTurns(recent)
+        }
+    }
+
+    fun loadMoreConversationHistory() {
+        _conversationWindowLimit.value = (_conversationWindowLimit.value + 80).coerceAtMost(2000)
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -994,9 +1026,11 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessageOrCommand(rawInput: String = _commandInputText.value) {
         val trimmed = rawInput.trim()
         if (trimmed.isBlank()) return
-        if (liveState.value.connectionState == GeminiLiveConnectionState.LIVE) {
+        _commandInputText.value = ""
+        if (_interactionMode.value == InteractionMode.LIVE &&
+            liveState.value.connectionState == GeminiLiveConnectionState.LIVE
+        ) {
             liveController.sendTextIntoLiveSession(trimmed)
-            _commandInputText.value = ""
         } else {
             submitCommand(trimmed)
         }
@@ -1316,8 +1350,8 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                         is MaxResult.Success -> {
                             val data = searchRes.data
                             _webSearchState.value = WebSearchUiState.Result(data)
-                            recordConversationTurn(textSessionId, "USER", "Web search: $query", "search")
-                            recordConversationTurn(textSessionId, "ASSISTANT", data.answerText.take(600), "search")
+                            recordConversationTurn(sharedConversationId, "USER", "Web search: $query", "search")
+                            recordConversationTurn(sharedConversationId, "ASSISTANT", data.answerText.take(600), "search")
                             val sourceNote = if (data.sources.isNotEmpty()) {
                                 " (Sources: ${data.sources.take(2).joinToString(", ") { it.title }})"
                             } else ""
@@ -1521,9 +1555,12 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         governor.interruptCurrent(InterruptReason.SUPERSEDED)
 
         val historySource = if (source == "voice") IntentSummary.SOURCE_VOICE else IntentSummary.SOURCE_TEXT
+        if (_commandInputText.value.trim() == utterance) {
+            _commandInputText.value = ""
+        }
         viewModelScope.launch {
             _commandStage.value = CommandStage.Processing(utterance)
-            recordConversationTurn(textSessionId, "USER", utterance, source)
+            recordConversationTurn(sharedConversationId, "USER", utterance, source)
             val result = governor.execute(
                 label = "Understanding command",
                 kind = ExecutionKind.USER_COMMAND
@@ -1574,7 +1611,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     val plan = result.data
                     val replyToSave = plan.clarificationQuestion ?: plan.assistantReply
                     if (replyToSave.isNotBlank()) {
-                        recordConversationTurn(textSessionId, "ASSISTANT", replyToSave, source)
+                        recordConversationTurn(sharedConversationId, "ASSISTANT", replyToSave, source)
                     }
                     if (plan.needsClarification && !plan.clarificationQuestion.isNullOrBlank()) {
                         val pendingSummary = plan.proposals.joinToString("; ") { "${it.toolName}:${it.title}" }
@@ -1700,6 +1737,14 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     _commandStage.value = CommandStage.Result(batch)
                     _commandInputText.value = ""
                     speakIfAllowed(batch.headline)
+
+                    val executedTurnSummary = batch.outcomes
+                        .mapNotNull { it.summary.takeIf { s -> s.isNotBlank() } }
+                        .joinToString(" • ")
+                        .ifBlank { batch.headline }
+                    if (executedTurnSummary.isNotBlank()) {
+                        recordConversationTurn(sharedConversationId, "SYSTEM", executedTurnSummary, "text")
+                    }
 
                     // Record each succeeded outcome into IntentHistoryManager & update follow-up context hint
                     val proposalsById = selected.associateBy { it.proposalId }
@@ -2638,6 +2683,10 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isBlank()) return
         viewModelScope.launch {
             repository.saveConversationTurn(sessionId, speaker, text, source)
+            if (source != "live" || _liveState.value.connectionState != GeminiLiveConnectionState.LIVE) {
+                val recent = repository.getRecentConversationTurns(40)
+                liveController.syncSharedConversationTurns(recent)
+            }
             turnsSinceLastReflection++
             if (turnsSinceLastReflection >= 4 && !preferences.value.privateMode &&
                 preferences.value.aiConsentGranted && capabilities.isOnline()
@@ -2742,6 +2791,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearConversationHistory() = viewModelScope.launch {
         repository.clearConversationHistory()
+        liveController.clearTranscripts()
         _bannerEvents.tryEmit(UiBannerEvent("Conversation history cleared."))
     }
 
@@ -2766,7 +2816,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _webSearchState.value = WebSearchUiState.Searching(clean)
-            recordConversationTurn(textSessionId, "USER", "Search: $clean", "search")
+            recordConversationTurn(sharedConversationId, "USER", "Search: $clean", "search")
             val learned = repository.getMemoriesSnapshot()
             val recent = repository.getRecentConversationTurns(6)
             val recentIntents = intentHistoryManager.getRecentSummariesSnapshot(_userSession.value.uid, 6)
@@ -2781,7 +2831,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             )) {
                 is MaxResult.Success -> {
                     _webSearchState.value = WebSearchUiState.Result(res.data)
-                    recordConversationTurn(textSessionId, "ASSISTANT", res.data.answerText.take(600), "search")
+                    recordConversationTurn(sharedConversationId, "ASSISTANT", res.data.answerText.take(600), "search")
                     intentHistoryManager.recordIntentSummary(
                         toolName = "web_search",
                         userUtterance = clean,

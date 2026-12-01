@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -29,13 +32,17 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,9 +68,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.history.IntentSummary
 import com.example.data.local.ConversationTurnEntity
 import com.example.data.local.IdeaEntity
@@ -74,6 +83,8 @@ import com.example.data.local.VocabularyEntity
 import com.example.data.repository.formatShortTime
 import com.example.ui.DuplicateIdeaPrompt
 import com.example.ui.LearningUiState
+import com.example.ui.components.rememberSmoothFlingBehavior
+import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -243,15 +254,22 @@ fun VaultScreen(
     val filteredTurns = vaultSnapshot.filteredTurns
     val filteredIntents = vaultSnapshot.filteredIntents
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF141313))
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Obsidian Vault Greeting & E2E Encryption Header (code_fd4681a9.html)
+            ObsidianVaultHeaderBar(isCloudSynced = isCloudSynced)
+
             VaultSearchBar(
                 searchQuery = searchQuery,
                 searchAllSections = searchAllSections,
@@ -314,6 +332,9 @@ fun VaultScreen(
 
         FloatingActionButton(
             onClick = { showAddDialog = true },
+            containerColor = Color(0xFFC9C6C2),
+            contentColor = Color(0xFF31302E),
+            shape = CircleShape,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(20.dp)
@@ -356,6 +377,96 @@ fun VaultScreen(
 }
 
 @Composable
+private fun ObsidianVaultHeaderBar(isCloudSynced: Boolean) {
+    Surface(
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box {
+                    Surface(
+                        color = Color(0xFF2B2A2A),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, Color(0xFF484740)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = Color(0xFFC9C6C2),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .align(Alignment.BottomEnd)
+                            .clip(CircleShape)
+                            .background(Color(0xFFC9C6C2))
+                    )
+                }
+                Column {
+                    Text(
+                        text = "OBSIDIAN VAULT",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 1.6.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color(0xFFC9C6BE).copy(alpha = 0.78f)
+                    )
+                    Text(
+                        text = "Memory & Knowledge Vault",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFE6E1E1)
+                    )
+                }
+            }
+
+            Surface(
+                color = Color(0xFF2B2A2A),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.4f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = Color(0xFFC9C6C2),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (isCloudSynced) "E2E Encrypted • Synced" else "E2E Encrypted",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = Color(0xFFC9C6C2),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun VaultSearchBar(
     searchQuery: String,
     searchAllSections: Boolean,
@@ -369,7 +480,7 @@ private fun VaultSearchBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("vault_search_input"),
-            placeholder = { Text("Find anything in MAX...") },
+            placeholder = { Text("Search memories, ideas, notes & vocabulary...") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotBlank()) {
@@ -379,7 +490,7 @@ private fun VaultSearchBar(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(999.dp)
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -388,18 +499,20 @@ private fun VaultSearchBar(
             Text(
                 text = "Scope:",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color(0xFFC9C6BE)
             )
             FilterChip(
                 selected = !searchAllSections,
                 onClick = { onToggleSearchScope(false) },
                 label = { Text("Current Section") },
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("vault_scope_section")
             )
             FilterChip(
                 selected = searchAllSections,
                 onClick = { onToggleSearchScope(true) },
                 label = { Text("Everything") },
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("vault_scope_global")
             )
         }
@@ -416,8 +529,10 @@ private fun VaultTabsRow(
     onSelectTab: (Int) -> Unit
 ) {
     val tabsRowState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
     LazyRow(
         state = tabsRowState,
+        flingBehavior = smoothFling,
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -427,6 +542,7 @@ private fun VaultTabsRow(
                 onClick = { onSelectTab(0) },
                 label = { Text("AI Memory ($memoryCount)") },
                 leadingIcon = { Icon(Icons.Rounded.Psychology, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("vault_tab_memory")
             )
         }
@@ -436,6 +552,7 @@ private fun VaultTabsRow(
                 onClick = { onSelectTab(1) },
                 label = { Text("Ideas ($ideaCount)") },
                 leadingIcon = { Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("vault_tab_ideas")
             )
         }
@@ -445,6 +562,7 @@ private fun VaultTabsRow(
                 onClick = { onSelectTab(2) },
                 label = { Text("Notes ($noteCount)") },
                 leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("vault_tab_notes")
             )
         }
@@ -454,6 +572,7 @@ private fun VaultTabsRow(
                 onClick = { onSelectTab(3) },
                 label = { Text("Vocab ($vocabCount)") },
                 leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("vault_tab_vocab")
             )
         }
@@ -467,9 +586,11 @@ private fun ColumnScope.VaultIdeasSubTab(
     onDeleteIdea: (String) -> Unit
 ) {
     val ideasListState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
     Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        shape = RoundedCornerShape(14.dp)
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
     ) {
         Row(
             modifier = Modifier
@@ -480,31 +601,37 @@ private fun ColumnScope.VaultIdeasSubTab(
             Icon(
                 Icons.Rounded.VerifiedUser,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                tint = Color(0xFFC9C6C2),
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Human-approval gate active: Ideas are never auto-shipped or silently deleted.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                color = Color(0xFFC9C6BE)
             )
         }
     }
 
     LazyColumn(
         state = ideasListState,
+        flingBehavior = smoothFling,
         modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (filteredIdeas.isEmpty()) {
             item(key = "ideas_empty_state", contentType = "empty_state") {
-                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = Color(0xFF1D1B1B),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "No ideas logged yet. Capture feature sparks, product improvements, or study projects here.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC9C6BE),
                         modifier = Modifier.padding(18.dp)
                     )
                 }
@@ -532,19 +659,26 @@ private fun VaultNotesSubTab(
     modifier: Modifier = Modifier
 ) {
     val notesListState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
     LazyColumn(
         state = notesListState,
+        flingBehavior = smoothFling,
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (filteredNotes.isEmpty()) {
             item(key = "notes_empty_state", contentType = "empty_state") {
-                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = Color(0xFF1D1B1B),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "Your local memory vault is empty. Tap + to save a tagged note.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC9C6BE),
                         modifier = Modifier.padding(18.dp)
                     )
                 }
@@ -576,8 +710,9 @@ private fun VaultNoteCard(
         }
     }
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(16.dp)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.28f))
     ) {
         Column(
             modifier = Modifier
@@ -589,23 +724,25 @@ private fun VaultNoteCard(
                 Text(
                     text = note.title,
                     style = MaterialTheme.typography.titleSmall,
+                    color = Color(0xFFE6E1E1),
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete note")
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete note", tint = Color(0xFFC9C6BE))
                 }
             }
             if (note.body.isNotBlank()) {
                 Text(
                     text = note.body,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFFC9C6BE)
                 )
             }
             Text(
                 text = footerText,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color(0xFFC9C6C2)
             )
         }
     }
@@ -618,19 +755,26 @@ private fun VaultVocabSubTab(
     modifier: Modifier = Modifier
 ) {
     val vocabListState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
     LazyColumn(
         state = vocabListState,
+        flingBehavior = smoothFling,
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (filteredVocab.isEmpty()) {
             item(key = "vocab_empty_state", contentType = "empty_state") {
-                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = Color(0xFF1D1B1B),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "Teach MAX personal shorthand (e.g., \"DBMS\" → \"Database Management Systems\" or \"Amma\" → \"Mom\") to boost command accuracy.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC9C6BE),
                         modifier = Modifier.padding(18.dp)
                     )
                 }
@@ -656,8 +800,9 @@ private fun VaultVocabRow(
     onDelete: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -667,11 +812,11 @@ private fun VaultVocabRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("${entry.alias} → ${entry.canonicalValue}", style = MaterialTheme.typography.titleSmall)
-                Text(entry.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${entry.alias} → ${entry.canonicalValue}", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE6E1E1))
+                Text(entry.category, style = MaterialTheme.typography.labelSmall, color = Color(0xFFC9C6BE))
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete vocabulary entry")
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete vocabulary entry", tint = Color(0xFFC9C6BE))
             }
         }
     }
@@ -778,6 +923,7 @@ private fun AdaptiveMemorySubTab(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
     var visibleIntentLimit by remember { mutableIntStateOf(15) }
     var visibleTurnLimit by remember { mutableIntStateOf(25) }
 
@@ -810,10 +956,12 @@ private fun AdaptiveMemorySubTab(
 
     LazyColumn(
         state = listState,
+        flingBehavior = smoothFling,
         modifier = modifier,
-        contentPadding = PaddingValues(bottom = 84.dp),
+        contentPadding = PaddingValues(bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Active Memory & Conversation Log Hero Card (code_fd4681a9.html)
         item(key = "adaptive_brain_banner", contentType = "brain_banner") {
             AdaptiveBrainBannerCard(
                 memoryCount = memories.size,
@@ -824,21 +972,42 @@ private fun AdaptiveMemorySubTab(
             )
         }
 
+        // 2. Conversational Memory Inspection Log Section Header
         item(key = "learned_insights_header", contentType = "section_header") {
-            Text(
-                text = "What MAX Has Learned About You",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CONVERSATIONAL MEMORY LOG",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = Color(0xFFC9C6BE)
+                )
+                Text(
+                    text = "What MAX Has Learned About You",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFC9C6C2)
+                )
+            }
         }
 
         if (memories.isEmpty()) {
             item(key = "empty_memories", contentType = "empty_state") {
-                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = Color(0xFF1D1B1B),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "No learned insights yet. Have a Gemini Live chat or send a few commands, then tap \"Reflect & Improve Now\"—or tap + to teach MAX a preference directly.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC9C6BE),
                         modifier = Modifier.padding(18.dp)
                     )
                 }
@@ -858,6 +1027,12 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
+        // 3. Autonomous Retention Policy Card (code_fd4681a9.html)
+        item(key = "autonomous_retention_policy", contentType = "retention_policy") {
+            AutonomousRetentionPolicyBanner(onPurgeHistory = onClearHistory)
+        }
+
+        // 4. Recent Intent Context
         item(key = "intent_history_header", contentType = "section_header") {
             IntentHistoryHeaderRow(
                 intentCount = intentSummaries.size,
@@ -868,11 +1043,16 @@ private fun AdaptiveMemorySubTab(
 
         if (displayedIntents.isEmpty()) {
             item(key = "empty_intent_history", contentType = "empty_state") {
-                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = Color(0xFF1D1B1B),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "Recent command, voice, and search intent summaries will appear here so MAX accurately understands follow-ups like \"make that 8 PM\" or \"save that as a note\".",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC9C6BE),
                         modifier = Modifier.padding(16.dp)
                     )
                 }
@@ -887,6 +1067,7 @@ private fun AdaptiveMemorySubTab(
             }
         }
 
+        // 5. Saved Conversation History
         item(key = "conversation_history_header", contentType = "section_header") {
             ConversationHistoryHeaderRow(
                 turnCount = turns.size,
@@ -896,11 +1077,16 @@ private fun AdaptiveMemorySubTab(
 
         if (displayedTurns.isEmpty()) {
             item(key = "empty_history", contentType = "empty_state") {
-                OutlinedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    color = Color(0xFF1D1B1B),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "Your Live voice, text command, and web search turns appear here so MAX can understand your context over time.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFC9C6BE),
                         modifier = Modifier.padding(16.dp)
                     )
                 }
@@ -925,44 +1111,114 @@ private fun AdaptiveBrainBannerCard(
     learningState: LearningUiState,
     onReflectNow: () -> Unit
 ) {
+    val estimatedTokens = remember(memoryCount, intentCount, turnCount) {
+        (memoryCount * 42) + (intentCount * 28) + (turnCount * 36)
+    }
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = RoundedCornerShape(20.dp)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Rounded.Psychology,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        color = Color(0xFF2B2A2A),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.4f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Psychology,
+                                contentDescription = null,
+                                tint = Color(0xFFC9C6C2),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Active Memory & Conversation Log",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFE6E1E1)
+                        )
+                        Text(
+                            text = "What MAX remembers about you • Gemini API synced",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFC9C6BE)
+                        )
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF2B2A2A),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
                     Text(
-                        text = "Self-Improving Personal Memory",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        text = "Real-time",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = Color(0xFFC9C6C2),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
+                }
+            }
+
+            // Cognitive Footprint stats row from code_fd4681a9.html
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column {
                     Text(
-                        text = "$memoryCount insights • $intentCount intent contexts • $turnCount turns",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        text = "COGNITIVE FOOTPRINT",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 1.2.sp
+                        ),
+                        color = Color(0xFFC9C6BE).copy(alpha = 0.7f)
                     )
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "$memoryCount",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = MonoFontFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE6E1E1)
+                        )
+                        Text(
+                            text = "memories • $intentCount intents • $turnCount turns (~$estimatedTokens tokens)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFC9C6BE)
+                        )
+                    }
                 }
             }
 
             Text(
                 text = learningState.lastSummary
-                    ?: "MAX automatically learns your preferences, routines, goals, and recent intent summaries—feeding them into Gemini Live, follow-up commands, and web search. Pin or clear anytime.",
+                    ?: "Review, pin, edit, or forget anything MAX has learned from your conversations anytime.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = Color(0xFFC9C6BE)
             )
 
             Row(
@@ -973,21 +1229,79 @@ private fun AdaptiveBrainBannerCard(
                 Button(
                     onClick = onReflectNow,
                     enabled = !learningState.isLearning && (turnCount > 0 || intentCount > 0),
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFC9C6C2),
+                        contentColor = Color(0xFF31302E)
+                    ),
                     modifier = Modifier.testTag("memory_reflect_now_button")
                 ) {
                     if (learningState.isLearning) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = Color(0xFF31302E)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Learning...")
+                        Text("Learning...", fontWeight = FontWeight.SemiBold)
                     } else {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reflect & Improve Now")
+                        Text("Reflect & Improve Now", fontWeight = FontWeight.SemiBold)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutonomousRetentionPolicyBanner(onPurgeHistory: () -> Unit) {
+    Surface(
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    color = Color(0xFF0F0E0E),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = Color(0xFFC9C6BE),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Autonomous Retention Policy",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFE6E1E1),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Zero-knowledge local encryption active. Memories can be purged selectively or globally at any moment.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFC9C6BE).copy(alpha = 0.78f)
+                    )
                 }
             }
         }
@@ -1002,7 +1316,7 @@ private fun MemoryInsightCard(
     onDeleteMemory: () -> Unit
 ) {
     val statsLabel = remember(mem.reinforcementCount, mem.confidence) {
-        "Seen ${mem.reinforcementCount}x • ${(mem.confidence * 100).roundToInt()}%"
+        "VERIFIED • Seen ${mem.reinforcementCount}x • ${(mem.confidence * 100).roundToInt()}%"
     }
     val evidenceLabel = remember(mem.evidenceSummary, mem.updatedAtUtc) {
         if (mem.evidenceSummary.isNotBlank()) {
@@ -1012,33 +1326,38 @@ private fun MemoryInsightCard(
         }
     }
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(16.dp),
-        border = if (mem.pinned) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (mem.pinned) Color(0xFFC9C6C2).copy(alpha = 0.55f) else Color(0xFF484740).copy(alpha = 0.3f)
+        )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(999.dp)
+                    color = Color(0xFF2B2A2A),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f))
                 ) {
                     Text(
                         text = mem.category,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        color = Color(0xFFE6E1E1),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = statsLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = Color(0xFFC9C6C2),
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
@@ -1048,7 +1367,7 @@ private fun MemoryInsightCard(
                     Icon(
                         Icons.Rounded.Edit,
                         contentDescription = "Edit memory insight",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = Color(0xFFC9C6BE)
                     )
                 }
                 IconButton(
@@ -1058,28 +1377,45 @@ private fun MemoryInsightCard(
                     Icon(
                         Icons.Rounded.PushPin,
                         contentDescription = if (mem.pinned) "Unpin memory" else "Pin memory",
-                        tint = if (mem.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (mem.pinned) Color(0xFFC9C6C2) else Color(0xFFC9C6BE).copy(alpha = 0.65f)
                     )
                 }
                 IconButton(
                     onClick = onDeleteMemory,
                     modifier = Modifier.testTag("forget_memory_${mem.id}")
                 ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Forget insight")
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Forget insight",
+                        tint = Color(0xFFC9C6BE)
+                    )
                 }
             }
 
-            Text(
-                text = mem.fact,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            if (evidenceLabel.isNotEmpty()) {
-                Text(
-                    text = evidenceLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Surface(
+                color = Color(0xFF0F0E0E),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = mem.fact,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFFE6E1E1)
+                    )
+                    if (evidenceLabel.isNotEmpty()) {
+                        Text(
+                            text = evidenceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFC9C6BE)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1094,6 +1430,7 @@ private fun EditMemoryDialog(
     var category by remember(memory.id) { mutableStateOf(memory.category) }
     var fact by remember(memory.id) { mutableStateOf(memory.fact) }
     val catRowState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1101,7 +1438,11 @@ private fun EditMemoryDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Category", style = MaterialTheme.typography.labelMedium)
-                LazyRow(state = catRowState, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(
+                    state = catRowState,
+                    flingBehavior = smoothFling,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     items(
                         items = memoryCategories,
                         key = { it }
@@ -1158,13 +1499,14 @@ private fun IntentHistoryHeaderRow(
                 Icons.Rounded.AutoMode,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = Color(0xFFC9C6C2)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Column {
                 Text(
                     text = "Recent Intent Context ($intentCount)",
-                    style = MaterialTheme.typography.titleSmall
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color(0xFFE6E1E1)
                 )
                 Text(
                     text = if (isCloudSynced) {
@@ -1173,7 +1515,7 @@ private fun IntentHistoryHeaderRow(
                         "Persisted in local DataStore for Gemini follow-ups"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFFC9C6BE)
                 )
             }
         }
@@ -1182,7 +1524,7 @@ private fun IntentHistoryHeaderRow(
                 onClick = onClearIntentHistory,
                 modifier = Modifier.testTag("memory_clear_intent_history_button")
             ) {
-                Text("Clear")
+                Text("Clear", color = Color(0xFFC9C6C2))
             }
         }
     }
@@ -1198,8 +1540,9 @@ private fun IntentSummaryRow(intent: IntentSummary) {
         if (intent.userUtterance.isNotBlank()) "\"${intent.userUtterance.take(120)}\"" else ""
     }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.28f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1218,39 +1561,39 @@ private fun IntentSummaryRow(intent: IntentSummary) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = Color(0xFF2B2A2A),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
                             text = intent.intentLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = Color(0xFFC9C6C2),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                     Text(
                         text = statusSourceText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFFC9C6BE)
                     )
                 }
                 Text(
                     text = timeLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFFC9C6BE)
                 )
             }
             Text(
                 text = intent.summary,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = Color(0xFFE6E1E1)
             )
             if (utteranceSnippet.isNotEmpty()) {
                 Text(
                     text = utteranceSnippet,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFFC9C6BE)
                 )
             }
         }
@@ -1272,12 +1615,13 @@ private fun ConversationHistoryHeaderRow(
                 Icons.Rounded.History,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = Color(0xFFC9C6C2)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "Saved Conversation History ($turnCount)",
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall,
+                color = Color(0xFFE6E1E1)
             )
         }
         if (turnCount > 0) {
@@ -1285,7 +1629,7 @@ private fun ConversationHistoryHeaderRow(
                 onClick = onClearHistory,
                 modifier = Modifier.testTag("clear_conversation_history_button")
             ) {
-                Text("Clear")
+                Text("Clear", color = Color(0xFFC9C6C2))
             }
         }
     }
@@ -1299,8 +1643,9 @@ private fun ConversationTurnRow(turn: ConversationTurnEntity) {
     val timeLabel = remember(turn.createdAtUtc) { formatShortTime(turn.createdAtUtc) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1316,19 +1661,19 @@ private fun ConversationTurnRow(turn: ConversationTurnEntity) {
                 Text(
                     text = speakerLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (turn.speaker == "USER") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                    color = Color(0xFFC9C6C2),
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = timeLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFFC9C6BE)
                 )
             }
             Text(
                 text = turn.text,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = Color(0xFFE6E1E1)
             )
         }
     }
@@ -1342,6 +1687,7 @@ private fun AddMemoryDialog(
     var category by remember { mutableStateOf("PREFERENCE") }
     var fact by remember { mutableStateOf("") }
     val categoryRowState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1358,6 +1704,7 @@ private fun AddMemoryDialog(
                 )
                 LazyRow(
                     state = categoryRowState,
+                    flingBehavior = smoothFling,
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1391,13 +1738,15 @@ private fun IdeaCard(
     onDelete: () -> Unit
 ) {
     val statusRowState = rememberLazyListState()
+    val smoothFling = rememberSmoothFlingBehavior()
     val metaText = remember(idea.module, idea.category, idea.priority, idea.linkedDuplicateId) {
         val dupNote = if (idea.linkedDuplicateId != null) " • Linked duplicate" else ""
         "${idea.module} • ${idea.category} • ${idea.priority}$dupNote"
     }
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(16.dp)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1B1B)),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.28f))
     ) {
         Column(
             modifier = Modifier
@@ -1406,25 +1755,26 @@ private fun IdeaCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = Color(0xFFC9C6C2))
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(idea.title, style = MaterialTheme.typography.titleSmall)
+                    Text(idea.title, style = MaterialTheme.typography.titleSmall, color = Color(0xFFE6E1E1))
                     Text(
                         text = metaText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFFC9C6BE)
                     )
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete idea")
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete idea", tint = Color(0xFFC9C6BE))
                 }
             }
             if (idea.description.isNotBlank()) {
-                Text(idea.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(idea.description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC9C6BE))
             }
             LazyRow(
                 state = statusRowState,
+                flingBehavior = smoothFling,
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {

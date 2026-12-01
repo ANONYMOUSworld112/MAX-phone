@@ -164,7 +164,8 @@ class GeminiLiveController(
         recentTurns: List<ConversationTurnEntity> = emptyList(),
         recentIntentSummaries: List<IntentSummary> = emptyList(),
         timezoneId: String = TimeZone.getDefault().id,
-        userProfilePrompt: String = ""
+        userProfilePrompt: String = "",
+        sharedSessionId: String? = null
     ) {
         if (_uiState.value.connectionState == GeminiLiveConnectionState.CONNECTING ||
             _uiState.value.connectionState == GeminiLiveConnectionState.LIVE
@@ -173,21 +174,45 @@ class GeminiLiveController(
         }
 
         cancelInFlightWork()
-        activeSessionId = UUID.randomUUID().toString()
+        activeSessionId = sharedSessionId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         sessionTurnCount = 0
         consecutiveErrorCount = 0
         lastSpokenReplyText = ""
         lastSpokenFinishedAtUtc = 0L
         synchronized(recentSpokenReplies) { recentSpokenReplies.clear() }
         currentTimezoneId = timezoneId
-        sessionHistory.clear()
-
-        // Seed multi-turn context from the most recent persisted conversation turns
-        recentTurns.take(8).reversed().forEach { turn ->
-            val role = if (turn.speaker.equals("USER", ignoreCase = true)) "user" else "model"
-            if (turn.text.isNotBlank()) {
-                sessionHistory.add(role to turn.text.take(260))
+        synchronized(sessionHistory) {
+            sessionHistory.clear()
+            // Seed multi-turn context from the most recent persisted conversation turns (both LIVE and CHAT)
+            recentTurns.take(12).reversed().forEach { turn ->
+                val role = if (turn.speaker.equals("USER", ignoreCase = true)) "user" else "model"
+                val formattedText = if (turn.speaker.equals("SYSTEM", ignoreCase = true)) {
+                    "[Executed action: ${turn.text.take(260)}]"
+                } else {
+                    turn.text.take(260)
+                }
+                if (formattedText.isNotBlank()) {
+                    sessionHistory.add(role to formattedText)
+                }
             }
+        }
+
+        val seededTranscripts = if (recentTurns.isNotEmpty()) {
+            recentTurns.take(40).reversed().map { turn ->
+                val spk = when (turn.speaker.uppercase(Locale.US)) {
+                    "USER" -> LiveSpeaker.USER
+                    "SYSTEM" -> LiveSpeaker.SYSTEM
+                    else -> LiveSpeaker.ASSISTANT
+                }
+                LiveTranscriptItem(
+                    id = turn.id,
+                    speaker = spk,
+                    text = turn.text,
+                    timestampUtc = turn.createdAtUtc
+                )
+            }
+        } else {
+            _uiState.value.transcripts
         }
 
         val backend = getAiBackendConfig()
@@ -209,6 +234,7 @@ class GeminiLiveController(
             activeBackendLabel = backend.activeBackendLabel,
             statusHint = "Listening — speak naturally or interrupt anytime",
             sessionStartedAtUtc = System.currentTimeMillis(),
+            transcripts = seededTranscripts,
             errorMessage = null,
             liveInputDraft = "",
             liveOutputDraft = ""
@@ -355,8 +381,61 @@ class GeminiLiveController(
     }
 
     fun clearTranscripts() {
-        sessionHistory.clear()
+        synchronized(sessionHistory) { sessionHistory.clear() }
         _uiState.value = _uiState.value.copy(transcripts = emptyList(), errorMessage = null)
+    }
+
+    /**
+     * Synchronizes the shared conversation history (from Room `conversation_turns`) into
+     * this Live controller so any message or action executed in CHAT mode is immediately
+     * part of the LIVE mode context and transcript timeline.
+     */
+    fun syncSharedConversationTurns(turnsDesc: List<ConversationTurnEntity>) {
+        val chronological = turnsDesc.take(40).reversed()
+        synchronized(sessionHistory) {
+            sessionHistory.clear()
+            chronological.takeLast(20).forEach { turn ->
+                val role = if (turn.speaker.equals("USER", ignoreCase = true)) "user" else "model"
+                val formattedText = if (turn.speaker.equals("SYSTEM", ignoreCase = true)) {
+                    "[Executed action: ${turn.text.take(350)}]"
+                } else {
+                    turn.text.take(450)
+                }
+                if (formattedText.isNotBlank()) {
+                    sessionHistory.add(role to formattedText)
+                }
+            }
+        }
+        val mappedTranscripts = chronological.map { turn ->
+            val spk = when (turn.speaker.uppercase(Locale.US)) {
+                "USER" -> LiveSpeaker.USER
+                "SYSTEM" -> LiveSpeaker.SYSTEM
+                else -> LiveSpeaker.ASSISTANT
+            }
+            LiveTranscriptItem(
+                id = turn.id,
+                speaker = spk,
+                text = turn.text,
+                timestampUtc = turn.createdAtUtc
+            )
+        }
+        _uiState.value = _uiState.value.copy(transcripts = mappedTranscripts)
+    }
+
+    /**
+     * Automatically compacts and restores recent shared conversation context when a long Live
+     * session crosses turn thresholds or recovers from a transient connection drop.
+     */
+    fun reconnectWithRestoredContext(turnsDesc: List<ConversationTurnEntity>) {
+        syncSharedConversationTurns(turnsDesc)
+        consecutiveErrorCount = 0
+        if (_uiState.value.connectionState == GeminiLiveConnectionState.LIVE) {
+            _uiState.value = _uiState.value.copy(
+                statusHint = "Session context refreshed — listening…",
+                errorMessage = null
+            )
+            scheduleAutoRelisten(turnGeneration.get(), delayMs = 350L)
+        }
     }
 
     private fun beginListeningTurn() {
@@ -602,6 +681,7 @@ class GeminiLiveController(
                         actionReceipts.forEach { (summary, opId) ->
                             if (summary.isNotBlank()) {
                                 appendFinalTurn(LiveSpeaker.SYSTEM, summary, opId)
+                                onTurnPersisted(activeSessionId, LiveSpeaker.SYSTEM, summary)
                             }
                         }
 

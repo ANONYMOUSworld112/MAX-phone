@@ -102,9 +102,15 @@ class MaxRepository(
     val conversationTurnsFlow: Flow<List<ConversationTurnEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         db.conversationDao().observeRecentTurns().flowOn(Dispatchers.IO)
     }
+    val conversationTurnCountFlow: Flow<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        db.conversationDao().observeTurnCount().flowOn(Dispatchers.IO)
+    }
     val memoriesFlow: Flow<List<UserMemoryEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         db.userMemoryDao().observeMemories().flowOn(Dispatchers.IO)
     }
+
+    fun observeConversationTurnsWindowed(limit: Int): Flow<List<ConversationTurnEntity>> =
+        db.conversationDao().observeRecentTurnsWindowed(limit.coerceIn(20, 2000)).flowOn(Dispatchers.IO)
 
     private fun currentOwnerId(): String =
         runCatching { Firebase.auth.currentUser?.uid }.getOrNull()?.takeIf { it.isNotBlank() } ?: "guest"

@@ -120,6 +120,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+
 const val ROUTE_COMMAND = "command"
 const val ROUTE_TODAY = "today"
 const val ROUTE_TASKS = "tasks"
@@ -130,15 +140,16 @@ const val ROUTE_SETTINGS = "settings"
 private data class NavDest(
     val route: String,
     val label: String,
+    val topTitle: String,
     val icon: ImageVector
 )
 
 private val primaryDestinations = listOf(
-    NavDest(ROUTE_COMMAND, "Home", Icons.Rounded.GraphicEq),
-    NavDest(ROUTE_TODAY, "Today", Icons.Rounded.Today),
-    NavDest(ROUTE_TASKS, "Tasks", Icons.Rounded.CheckCircle),
-    NavDest(ROUTE_VAULT, "Vault", Icons.Rounded.FolderSpecial),
-    NavDest(ROUTE_TOOLS, "Tools", Icons.Rounded.Build)
+    NavDest(ROUTE_COMMAND, "Home", "Home", Icons.Rounded.Mic),
+    NavDest(ROUTE_TASKS, "Tasks", "Tasks", Icons.Rounded.CheckBox),
+    NavDest(ROUTE_TODAY, "Calendar", "Calendar", Icons.Rounded.CalendarMonth),
+    NavDest(ROUTE_TOOLS, "Studio", "Studio", Icons.Rounded.AutoAwesome),
+    NavDest(ROUTE_VAULT, "More", "More", Icons.Rounded.MoreHoriz)
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -299,6 +310,10 @@ fun MaxApp(viewModel: MaxViewModel) {
         val focusAlert by viewModel.focusCompletionAlert.collectAsStateWithLifecycle()
         val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
         val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
+        val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
+        val openTaskBadgeCount = remember(allTasks) {
+            allTasks.count { !it.deleted && it.status != "DONE" }
+        }
 
         val contactsPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -417,7 +432,24 @@ fun MaxApp(viewModel: MaxViewModel) {
                             NavigationRailItem(
                                 selected = currentRoute == dest.route,
                                 onClick = { navigateToTab(dest.route) },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                icon = {
+                                    if (dest.route == ROUTE_TASKS && openTaskBadgeCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                                ) {
+                                                    Text(openTaskBadgeCount.toString())
+                                                }
+                                            }
+                                        ) {
+                                            Icon(dest.icon, contentDescription = dest.label)
+                                        }
+                                    } else {
+                                        Icon(dest.icon, contentDescription = dest.label)
+                                    }
+                                },
                                 label = { Text(dest.label) },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimary,
@@ -440,18 +472,22 @@ fun MaxApp(viewModel: MaxViewModel) {
                         Column {
                             TopAppBar(
                                 colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                                     titleContentColor = MaterialTheme.colorScheme.onSurface,
-                                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 title = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val activeDest = primaryDestinations.firstOrNull { it.route == currentRoute }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
                                         Surface(
-                                            shape = CircleShape,
-                                            color = Color.Black,
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                                             border = BorderStroke(
                                                 width = 1.dp,
-                                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                             ),
                                             modifier = Modifier
                                                 .size(34.dp)
@@ -464,22 +500,36 @@ fun MaxApp(viewModel: MaxViewModel) {
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = "MAX",
-                                            style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "•  ${primaryDestinations.firstOrNull { it.route == currentRoute }?.label ?: "Command"}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Column {
+                                            Text(
+                                                text = "MAX AI",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    letterSpacing = 1.6.sp
+                                                ),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = activeDest?.topTitle ?: "Home",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 },
                                 actions = {
+                                    IconButton(
+                                        onClick = { navigateToTab(ROUTE_VAULT) },
+                                        modifier = Modifier.testTag("topbar_search_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Search,
+                                            contentDescription = "Search Memory Vault",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     if (preferences.privateMode) {
                                         IconButton(
                                             onClick = { viewModel.setPrivateMode(false) },
@@ -488,7 +538,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                             Icon(
                                                 Icons.Rounded.Shield,
                                                 contentDescription = "Private Mode active — tap to disable",
-                                                tint = MaterialTheme.colorScheme.tertiary
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -501,21 +551,60 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     ) {
                                         Icon(
                                             Icons.Rounded.Settings,
-                                            contentDescription = "Privacy and Settings"
+                                            contentDescription = "Privacy and Settings",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                    val displayInitial = remember(preferences.profileName, authState.displayName) {
+                                        val raw = preferences.profileName.ifBlank { authState.displayName ?: "A" }
+                                        raw.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            viewModel.refreshCapabilities()
+                                            showSettingsOverlay = true
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                        ),
+                                        modifier = Modifier
+                                            .padding(end = 10.dp)
+                                            .size(34.dp)
+                                            .testTag("topbar_profile_avatar")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (displayInitial.isNotBlank()) {
+                                                Text(
+                                                    text = displayInitial,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Person,
+                                                    contentDescription = "User profile",
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             )
                             HorizontalDivider(
                                 thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             )
 
                             // Global Execution Governor Bar with instant Stop button
                             val running = executionStatus as? ExecutionUiStatus.Running
                             if (running != null) {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -531,7 +620,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                                 if (running.queuedCount > 0) append(" (+${running.queuedCount} queued)")
                                             },
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         TextButton(
                                             onClick = { viewModel.stopEverything() },
@@ -552,26 +641,55 @@ fun MaxApp(viewModel: MaxViewModel) {
                             Column {
                                 HorizontalDivider(
                                     thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                                 )
                                 NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    containerColor = Color(0xFF141313).copy(alpha = 0.96f),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     tonalElevation = 0.dp,
                                     modifier = Modifier.testTag("max_navigation_bar")
                                 ) {
                                     primaryDestinations.forEach { dest ->
+                                        val isSelected = currentRoute == dest.route
                                         NavigationBarItem(
-                                            selected = currentRoute == dest.route,
+                                            selected = isSelected,
                                             onClick = { navigateToTab(dest.route) },
-                                            icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                            label = { Text(dest.label, maxLines = 1) },
+                                            icon = {
+                                                if (dest.route == ROUTE_TASKS && openTaskBadgeCount > 0) {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge(
+                                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                                            ) {
+                                                                Text(
+                                                                    text = openTaskBadgeCount.coerceAtMost(99).toString(),
+                                                                    fontSize = 9.sp,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Icon(dest.icon, contentDescription = dest.label)
+                                                    }
+                                                } else {
+                                                    Icon(dest.icon, contentDescription = dest.label)
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = dest.label,
+                                                    maxLines = 1,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                            },
                                             colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedIconColor = MaterialTheme.colorScheme.onSurface,
                                                 selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                                indicatorColor = MaterialTheme.colorScheme.primary,
-                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                indicatorColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                unselectedIconColor = MaterialTheme.colorScheme.outline,
+                                                unselectedTextColor = MaterialTheme.colorScheme.outline
                                             ),
                                             modifier = Modifier.testTag("nav_${dest.route}")
                                         )
@@ -600,6 +718,24 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val learnedMemoryCount by viewModel.homeLearnedMemoryCount.collectAsStateWithLifecycle()
                                 val learningState by viewModel.learningState.collectAsStateWithLifecycle()
                                 val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
+                                val interactionMode by viewModel.interactionMode.collectAsStateWithLifecycle()
+
+                                var allowHomeHistorySubscription by remember { mutableStateOf(false) }
+                                LaunchedEffect(Unit) {
+                                    delay(900L)
+                                    allowHomeHistorySubscription = true
+                                }
+                                val shouldCollectSharedTurns = interactionMode == InteractionMode.CHAT || allowHomeHistorySubscription
+                                val sharedConversationTurns = if (shouldCollectSharedTurns) {
+                                    viewModel.conversationTurns.collectAsStateWithLifecycle().value
+                                } else {
+                                    emptyList()
+                                }
+                                val totalConversationTurnCount = if (shouldCollectSharedTurns) {
+                                    viewModel.totalConversationTurnCount.collectAsStateWithLifecycle().value
+                                } else {
+                                    0
+                                }
 
                                 CommandHomeScreen(
                                     liveState = liveState,
@@ -666,7 +802,13 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     },
                                     onCancelVoiceCommand = viewModel::cancelVoiceCapture,
                                     onOpenCalendar = viewModel::openCalendarTab,
-                                    onOpenTodayOverview = viewModel::openTodayOverviewTab
+                                    onOpenTodayOverview = viewModel::openTodayOverviewTab,
+                                    interactionMode = interactionMode,
+                                    onSelectInteractionMode = viewModel::setInteractionMode,
+                                    sharedConversationTurns = sharedConversationTurns,
+                                    totalConversationTurnCount = totalConversationTurnCount,
+                                    onLoadMoreConversationTurns = viewModel::loadMoreConversationHistory,
+                                    onClearConversationHistory = viewModel::clearConversationHistory
                                 )
                             }
 

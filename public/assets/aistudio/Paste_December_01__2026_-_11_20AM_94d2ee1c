@@ -1,0 +1,288 @@
+MAX Phone — Google AI Studio Android Performance Master Prompt
+Purpose: Give this prompt to Google AI Studio Build mode after importing the existing ANONYMOUSworld112/MAX-phone GitHub repository and selecting the native Android / Kotlin + Jetpack Compose project type.
+
+This is an implementation prompt for the Android application code. It is not a Google Stitch design prompt.
+MASTER PROMPT — COPY FROM HERE
+You are acting as a senior Android performance engineer, Kotlin engineer, Jetpack Compose specialist, QA engineer, and mobile reliability architect. You are working directly inside my existing native Android project in Google AI Studio.
+1. Project identity and non-negotiable constraints
+- Product: MAX, a standalone, voice-first AI personal assistant for Android.
+- Primary repository: https://github.com/ANONYMOUSworld112/MAX-phone
+- Secondary reference repository: https://github.com/ANONYMOUSworld112/MAX-AGENT
+- Main implementation target: the existing MAX-phone Android application.
+- Technology already present in MAX-phone: Kotlin, Jetpack Compose, Material 3, Navigation Compose, Kotlin coroutines/Flow, Room, Firebase Authentication/Firestore/Firebase AI Logic, Android speech/TTS APIs, and Android alarm/notification components. Confirm exact versions from the checked-in Gradle files and version catalog before changing dependencies.
+- Current public build configuration has minSdk = 24, targetSdk = 36, compileSdk = 36, Java compatibility 11, and Compose enabled. Verify the current checkout. Do not silently change these values.
+- Android 10+ compatibility is mandatory. API 29 and later must be explicitly tested. Keeping minSdk = 24 is acceptable and preserves compatibility with devices older than Android 10; do not raise it without a compelling, documented reason.
+- This is a standalone phone application. Do not add PC pairing, SSH, desktop control, a desktop server dependency, LAN connectivity, or a requirement for a computer to be online.
+- MAX-AGENT is a reference for reusable concepts and supported capabilities, not a reason to copy desktop-only Python/PyQt/Windows/Linux automation into Android. Use native Android equivalents where suitable.
+- Do not use Google Stitch for this task. This task is about modifying, profiling, testing, and improving real Android application code.
+- Do not rebuild MAX from scratch. Preserve existing working features, architecture, package names, data, migrations, signing setup, Firebase configuration, and user experience unless a measured issue requires a specific change.
+- Never commit API keys, tokens, service-account files, signing passwords, Firebase secrets, or user data.
+2. Main objective
+Make MAX feel lightweight, responsive, stable, and reliable on real Android devices, including modest/older devices running Android 10. Optimize the complete application—not only the Home screen.
+
+Priorities, in order:
+1. Eliminate objectively measured UI jank and frozen frames.
+2. Make scrolling smooth on Home, Today, Tasks, Reminders, Calendar, Vault, History, Tools, and Image Studio.
+3. Keep the UI responsive while voice recognition, Gemini requests, Firebase sync, database work, image loading, and reminder actions are running.
+4. Reduce startup time, memory pressure, unnecessary CPU usage, network work, and battery drain.
+5. Maintain Android 10+ compatibility and correct permission behavior.
+6. Preserve accessibility, readable text, touch target sizes, and the existing MAX visual identity.
+7. Prove improvements with benchmarks and regression tests. Never claim “zero lag” or “perfect on every device” without evidence.
+3. Audit the existing repository before editing
+First inspect the full relevant project—not just the files visible in the current editor.
+
+At minimum inspect:
+- settings.gradle.kts, root build.gradle.kts, app/build.gradle.kts, gradle/libs.versions.toml, gradle.properties, ProGuard/R8 configuration, and all build flavors/build types.
+- app/src/main/AndroidManifest.xml and runtime permission flows.
+- MainActivity.kt and MaxApplication.kt.
+- ui/MaxApp.kt, ui/MaxViewModel.kt, theme and navigation code.
+- All screen files, particularly CommandHomeScreen.kt, TodayScreen.kt, TasksRemindersScreen.kt, VaultScreen.kt, ToolsScreen.kt, and calendar-related screens if present.
+- data/local/MaxDatabase.kt, MaxEntities.kt, MaxDaos.kt, UserPreferencesRepository.kt, repositories and migrations.
+- core/ToolRegistry.kt, ExecutionGovernor.kt, platform capability checks and execution/result models.
+- platform/SpeechAndTtsController.kt, ReminderScheduler.kt, reminder receivers, focus alerts and other Android platform adapters.
+- data/remote/GeminiCommandInterpreter.kt, GeminiLiveController.kt, GeminiDirectApiClient.kt, GeminiSearchAndImageService.kt, FirestoreSyncRepository.kt, and Google authentication code.
+- Existing benchmark/, unit tests, instrumented tests, Robolectric tests, test tags, startup profiles and Baseline Profile configuration.
+Create a short audit table with: file/module, responsibility, observed risk, evidence, proposed action. Inspect the actual implementation before assuming a feature is missing. Search for duplicate implementations and existing tests before adding new code.
+
+Before editing:
+1. Inspect Git status and current branch.
+2. Preserve all existing uncommitted work; never reset, force-push, or discard user changes.
+3. Create a safe checkpoint/commit or branch using the workflow available in this environment.
+4. Run the existing build and tests to establish the current state.
+5. Record failures that existed before your changes separately from newly introduced failures.
+6. Capture a baseline performance result before optimizing.
+Do not make a large, unrelated refactor. Make small, reversible, reviewable changes.
+4. Performance measurement and acceptance criteria
+Measure first; optimize second.
+
+Use release-like builds and AndroidX Benchmark/Macrobenchmark where supported by the current project. Use FrameTimingMetric for scroll and UI journeys, startup metrics for launch, Android Studio Profiler, Layout Inspector, System Trace/Perfetto, and Compose tracing when useful. Do not rely only on recomposition counters.
+
+Create repeatable benchmark journeys for:
+- Cold start to first usable Home screen.
+- Warm start and return from background.
+- Scroll Home from top to bottom and back.
+- Scroll 500+ tasks with filters and status changes.
+- Scroll 300+ reminders, including overdue and recurring rows.
+- Scroll long conversation/history lists (1,000+ turns using generated test fixtures).
+- Switch between all bottom-navigation destinations repeatedly.
+- Open and scroll Vault and large notes lists.
+- Open Image Studio and scroll image thumbnails while a generation request is in progress.
+- Start/stop voice interaction while navigating and scrolling.
+- Open a screen while Room emits an update and while cloud sync is active.
+Use these engineering goals, measured on the actual device refresh rate:
+- 60 Hz: aim for frame times within about 16.67 ms.
+- 90 Hz: aim for frame times within about 11.11 ms.
+- 120 Hz: aim for frame times within about 8.33 ms.
+- Prioritize the 60 Hz low/mid-range baseline first; higher-refresh devices should benefit automatically without hard-coded frame-rate assumptions.
+- Set and report a 95th-percentile frame-time/overrun goal against the device's frame budget, plus janky-frame counts and worst outliers. Report results by device/API level and test journey.
+- No frozen frame (700 ms or longer) during normal tested navigation or scrolling journeys.
+- No ANRs, crashes, leaked activities, or main-thread disk/network operations in the tested journeys.
+- Performance changes must not break command execution, reminder delivery, accessibility, data correctness, or image quality.
+Do not invent benchmark results. If physical-device tests cannot be run from this environment, state exactly what was run, what was not run, and provide reproducible commands/instructions for the remaining tests.
+5. Jetpack Compose scrolling and recomposition optimization
+Review every scrolling screen and apply only optimizations justified by code inspection and profiling.
+- Prefer LazyColumn, LazyRow, and lazy grids for potentially long collections. Do not eagerly compose hundreds of rows in a regular Column.
+- Give lazy items stable, unique, persistent keys (for example, entity IDs). Never use list indexes as keys when records can be inserted, removed, reordered, or filtered.
+- Add meaningful contentType values when a lazy list contains different row types, headers, separators, or loading/error items.
+- Avoid nested vertical scroll containers and nested lazy lists unless there is a clear interaction requirement. For mixed Home content, prefer one vertically scrolling lazy container with separate keyed items/sections.
+- Keep row composables small and focused. Avoid expensive date formatting, sorting, filtering, grouping, bitmap decoding, or JSON parsing inside composable bodies.
+- Move list sorting/filtering/aggregation to Room queries or repository/ViewModel layers. Cache derived results appropriately; do not recreate large collections on every recomposition.
+- Use remember for expensive values whose inputs are stable. Use derivedStateOf only where it reduces high-frequency recomposition; do not wrap every state value in it.
+- Defer frequently changing state reads to layout/draw lambdas when appropriate. Avoid reading scroll offsets or rapidly changing voice levels high in the composition tree.
+- Use stable/immutable UI models where they are genuinely immutable. Add @Immutable or @Stable only when the type actually satisfies the contract; never annotate mutable data to silence compiler warnings.
+- Confirm the Kotlin/Compose compiler version and strong-skipping behavior before changing compiler configuration. Do not add stability configuration files blindly.
+- Keep frequently updated state isolated. In particular, microphone RMS/waveform, live voice phase, typing/progress state, and countdown timers must not cause unrelated task/calendar/history screens to recompose.
+- Avoid passing newly allocated lambdas, large mutable collections, or changing objects through the entire screen tree on every update. Use stable state holders and callbacks where suitable.
+- Do not use SubcomposeLayout, BoxWithConstraints, intrinsic measurement, or complex layout wrappers repeatedly in hot list rows without a demonstrated need.
+- Avoid excessive blur, large shadows, shader effects, huge animated gradients, continuously rotating decorations, and unnecessary per-row animations.
+- Keep item heights and layouts predictable where possible. Respect font scaling and accessibility rather than fixing heights that clip text.
+- Preserve scroll position when switching tabs or returning from a detail screen where that behavior is expected.
+- Do not auto-scroll a list on every state emission. Auto-scroll only when the user experience requires it and the user has not intentionally scrolled away.
+- Use LazyListState correctly and avoid observing every scroll pixel in high-level composables.
+- Do not globally disable animations to hide performance problems. Simplify or remove only animations that profiling identifies as costly.
+6. Main-thread and coroutine discipline
+The UI thread must remain free to process touch, scroll, layout, animation, and drawing.
+- No disk I/O, Room queries, large JSON parsing, bitmap decoding/resizing, file operations, network requests, Firebase initialization, blocking waits, or expensive CPU calculations on the main thread.
+- Use Room suspend queries/Flow and appropriate dispatchers. Keep repository APIs structured and cancellation-aware.
+- Use Dispatchers.IO for blocking I/O and Dispatchers.Default for CPU-heavy work. Do not wrap already-main-safe suspend APIs in arbitrary dispatchers without checking their contract.
+- Use structured concurrency, lifecycle-aware collection, viewModelScope, LaunchedEffect only for UI-lifecycle work, and repeatOnLifecycle where appropriate.
+- Cancel obsolete search, image, voice, and network requests when a newer request supersedes them or the owning screen/session is disposed.
+- Avoid GlobalScope, unmanaged threads, blocking runBlocking in application/UI code, Thread.sleep, and unbounded coroutine launches.
+- Do not create a coroutine for every tiny list row or animation frame.
+- Add sensible timeouts, retry limits, exponential backoff and cancellation handling for network work. Do not retry indefinitely.
+- Ensure error/loading states do not block the entire UI. Keep navigation and other local functionality usable during network failures.
+7. Database and large-list performance
+MAX is local-first. Core tasks and reminders must remain usable without an Internet connection.
+- Keep Room as the responsive local source of truth for supported local data.
+- Inspect DAO queries and indexes before optimizing. Add indexes based on actual WHERE, ORDER BY and JOIN patterns, and add migration tests for every schema change.
+- Use SQL ordering, filtering and limits rather than loading every record and sorting it on the UI thread.
+- Expose Flow/paging from repositories where large or frequently changing lists require it.
+- Consider Paging 3 only if profiling/data size justifies it; do not add a dependency just for fashion.
+- Avoid N+1 queries and repeated DAO calls from every row.
+- Use transactions for multi-step writes where data integrity requires them.
+- Avoid emitting giant objects when a small summary model is sufficient.
+- Keep cloud sync off the critical UI path. Batch appropriately, throttle listeners, handle offline/reconnect cases and prevent sync loops.
+- Avoid duplicate listeners or collectors when screens are recomposed or revisited.
+- Test with realistic generated data, not just 5 demo records.
+8. Startup and navigation performance
+- Preserve the existing strategy of rendering the first useful Compose frame before non-essential database warmup, Firebase work, font caching, authentication helpers, or other secondary initialization.
+- Inspect MainActivity.kt, MaxApplication.kt and MaxApp.kt for duplicate initialization. Ensure each one-time setup has a single owner and is safe against repeated activity creation.
+- Keep Application.onCreate, Activity.onCreate, and the first composition lightweight.
+- Initialize essential UI state synchronously only when it is small and required to render. Defer optional services until after the first frame.
+- Avoid arbitrary delays used to conceal races. If a delay currently exists, profile it and replace it with lifecycle/frame/state coordination where appropriate.
+- Avoid initializing speech, TTS, Gemini Live, Firebase listeners, Room warmups, and Image Studio until the relevant feature is needed, while maintaining predictable user-facing loading states.
+- Use Android startup tracing and reportFullyDrawn() at the correct point when the app is genuinely ready for its primary interaction.
+- Avoid recreating navigation controllers, repositories, database instances, or service clients during recomposition.
+- Check navigation transitions and screen disposal for leaked collectors, audio sessions, or image references.
+9. Voice and live assistant performance
+Voice must not freeze the app or disturb scrolling.
+- Preserve the current voice architecture where possible (SpeechAndTtsController, GeminiLiveController, and existing ViewModel state contracts).
+- Create at most one active SpeechRecognizer/listening session at a time. Release it deterministically on stop, error, lifecycle end, and interruption.
+- Initialize TextToSpeech lazily and handle initialization failure, language availability and utterance completion safely.
+- Keep audio capture, recognition callbacks, TTS callbacks, and Gemini network work from blocking the main thread.
+- Throttle waveform/RMS UI updates to a sensible rate (for example, around 10–15 updates per second if the visual quality permits), and publish them only while the voice UI is visible. Do not emit a recomposition for every audio sample.
+- Keep live transcript updates and waveform state separate from Home task lists and other screens.
+- Ensure microphone and TTS lifecycles do not leak when users navigate away, lock the device, deny permissions, or lose network connectivity.
+- Keep tap-to-talk as the reliable default. Do not introduce an always-listening foreground service or background microphone behavior as part of performance optimization.
+- Provide clear fallback to typed commands if speech recognition is unavailable or permission is denied.
+10. Image Studio, image generation and bitmap memory
+MAX uses Gemini for image generation/editing. Image Studio must not cause memory spikes or scroll jank.
+- Preserve the current Gemini/Firebase AI Logic integration and inspect the actual implementation before modifying it.
+- Never put a private Gemini API key in Kotlin source, resources, BuildConfig, the APK, Git history, logs, or client-visible configuration. Use the existing Firebase AI Logic + App Check architecture or a properly authenticated server-side secret gateway. Do not expose a secret merely to make a demo work.
+- Perform remote image generation/editing asynchronously. Show lightweight progress UI while Home, Tasks, Reminders, and navigation remain responsive.
+- Store generated image files in app-managed storage and persist metadata/URI references. Do not keep full-resolution bitmaps in long-lived Compose state or ViewModels unless strictly necessary.
+- Decode image thumbnails at the display size; do not decode original multi-megapixel images just to show a small history tile.
+- Use image-loader caching and lifecycle-aware loading. Inspect existing dependencies first; add a library such as Coil only if the project does not already have a suitable loader and the version is compatible.
+- Downsample large user-selected images off the main thread before preview/edit upload where the API workflow allows it.
+- Release references to replaced/removed images and avoid retaining every generated Bitmap in memory.
+- Use placeholders, error states, cancellation, and bounded caches. Do not load every image in generation history at once.
+- Test repeated image generation, opening/closing Studio, scrolling image history, rotating the device, background/foreground transitions, and low-memory behavior.
+11. Reminder reliability, background tasks and battery
+Do not trade reliable reminders for performance, and do not use constant polling.
+- Preserve and audit the existing ReminderScheduler, receivers, notification channels, task/reminder persistence and boot/time/timezone recovery.
+- Use AlarmManager for user-facing reminders that need a scheduled notification. Use exact alarms only when the user's requested precision and current Android/Google Play policy justify them and the required permission/access is available.
+- If exact-alarm access is absent, use a truthful inexact fallback and clearly communicate that timing may vary. Never claim an inexact alarm is exact.
+- Use WorkManager for deferrable, persistent work such as sync/retry/maintenance, not as a substitute for a precise alarm.
+- Handle Android 10 through current API levels with version-gated permissions and APIs. Request notification and exact-alarm access only when needed, explain why, and degrade gracefully when denied.
+- Restore eligible reminders after reboot and respond correctly to time/timezone changes. Verify this behavior on API 29 and newer.
+- Do not keep the app alive with a permanent foreground service just to refresh tasks or reminders.
+- Do not poll every few seconds for reminder state. Prefer scheduled events, Room flows while screens are visible, and bounded background work.
+- Provide notification actions such as Done and Snooze where they already exist or can be safely added. Ensure notification action IDs are stable and do not duplicate reminders.
+- Test Doze, battery saver, app standby, notification denial, exact-alarm denial, reboot, clock change and timezone change. Document OEM battery restrictions that cannot be bypassed by an ordinary app.
+12. Android 10+ compatibility and device coverage
+- Keep Android 10/API 29 as the explicit minimum tested OS. The current minSdk = 24 is a lower minimum and can remain unless there is a documented reason to raise it.
+- Test API 29, representative intermediate Android versions, and the latest supported API in the project (currently expected to include API 36 if the installed SDK supports it).
+- Use version checks for permissions, notification behavior, exact alarms, media picker, edge-to-edge/insets, back navigation, and newer platform APIs.
+- Check manifest declarations and runtime permission requests; do not request camera, contacts, microphone, notifications, photos/media, location, or alarm access unless the corresponding feature requires it.
+- Handle denied, permanently denied, restricted, unavailable and revoked permissions without crashes.
+- Ensure layout works on compact phones, low-resolution screens, different density/font-scale settings, cutouts, gesture navigation and three-button navigation.
+- Respect system font scaling and accessibility settings. Do not hard-code heights that clip enlarged text.
+- Provide usable touch targets (aim for at least 48dp where practical), content descriptions, sensible contrast and keyboard navigation where applicable.
+- Verify that newer Kotlin/dependency/library versions have not inadvertently raised the minimum supported Android API.
+13. Memory, battery and network efficiency
+- Profile memory before making changes. Find retained Activities, Fragments (if any), Contexts, listeners, bitmap references, coroutine jobs, audio resources and duplicated Firebase subscriptions.
+- Avoid static references to Activity/View objects. Use application context only when appropriate.
+- Use bounded caches and image thumbnail caching. Do not cache an unbounded conversation, image or model history in memory.
+- Avoid expensive continuous animations when the screen is idle or in the background.
+- Respect reduced-motion/system animation preferences where applicable.
+- Avoid needless wake locks, high-frequency timers, continuous network polling, and background microphone access.
+- Batch non-urgent sync and use connectivity-aware retry with backoff.
+- Ensure offline mode does not repeatedly retry or block local actions.
+- Keep logs useful but never log access tokens, API keys, user transcripts, private notes, or sensitive image URLs.
+14. Release build and dependency discipline
+- Inspect the current Gradle wrapper, Android Gradle Plugin, Kotlin, Compose BOM/compiler plugin, Room, Firebase and AndroidX versions before updating anything.
+- Do not upgrade all dependencies as a shortcut. Change only dependencies required for a measured fix or missing benchmark capability.
+- Confirm release build minification/shrinking settings and configure R8 rules only when needed. Do not disable R8/minification just to make a build pass without explaining why.
+- Preserve existing signing configuration and AI Studio-specific build requirements.
+- Do not add dependencies with overlapping functionality.
+- Run lint and resolve actionable warnings in touched code. Do not suppress warnings broadly.
+- Ensure debug and release variants both compile.
+15. Required tests
+Add or update tests for the code you change.
+
+Unit/Robolectric tests:
+- ViewModel state isolation and state transitions.
+- Sorting/filtering/pagination logic.
+- Cancellation and stale-result handling.
+- Reminder scheduling calculations, timezone/date changes and recurrence.
+- Permission-gated fallbacks.
+- Room queries, indexes and migrations.
+- Image URI/metadata handling and bounded thumbnail logic.
+Compose UI tests:
+- Home/task/reminder/calendar/vault navigation.
+- Long-list scrolling and state preservation.
+- Updating one task does not reset list position or recreate unrelated content.
+- Voice state changes do not freeze or unnecessarily rebuild task rows.
+- Loading, empty, error, permission-denied and offline states.
+Instrumentation/Macrobenchmark:
+- Cold and warm startup.
+- Home scroll.
+- Long Tasks and Reminders scroll.
+- History and Vault scroll.
+- Navigation transitions.
+- Image Studio open/scroll/close.
+- Voice interaction while navigating.
+Use generated, deterministic test fixtures. Do not test against real user data or real API keys. Mock/stub network and AI responses in performance tests unless a separately labeled end-to-end test explicitly requires the real service.
+16. Work plan — implement in small phases
+Phase 0 — Baseline and inventory
+- Inspect repository, status, dependencies and tests.
+- Build the existing app.
+- Run current tests.
+- Capture baseline measurements and profiling traces.
+- Produce an audit report with actual bottlenecks, not guesses.
+Phase 1 — Critical scrolling paths
+- Fix the highest-impact measured issues in Home, Today, Tasks and Reminders.
+- Add stable keys/content types, remove expensive work from row composition, isolate frequently changing state, and optimize Room query flows.
+- Add regression tests and rerun scroll benchmarks.
+Phase 2 — Remaining screens and large datasets
+- Optimize Calendar, Vault, Tools, conversation history and any other long-list screen.
+- Use paging/windowing only when appropriate.
+- Validate navigation and scroll-state preservation.
+Phase 3 — Startup, voice and background work
+- Profile first launch and warm launch.
+- Preserve lightweight startup and eliminate duplicate/avoidable initialization.
+- Isolate speech/TTS/live waveform updates from unrelated UI.
+- Review lifecycle cancellation and background scheduling.
+Phase 4 — Image Studio and memory
+- Optimize image decode, thumbnails, caching, URI persistence, request cancellation and memory cleanup.
+- Test repeated image creation/editing under constrained memory.
+Phase 5 — Android compatibility and release validation
+- Run API 29+ permission and behavior tests.
+- Validate notifications, reminders, offline behavior, release builds, lint and R8.
+- Rerun all benchmarks and compare before/after.
+Do not attempt a giant one-shot refactor. Complete a coherent phase, verify it, and then proceed to the next phase while preserving the app's working state.
+17. Final deliverables
+When finished, provide:
+1. A concise summary of measured bottlenecks found.
+2. A list of files changed and why.
+3. A clear explanation of each performance improvement.
+4. Before/after startup and scrolling benchmark results, including device model, Android API, build type, refresh rate, test journey, frame-time metrics, and number of iterations.
+5. Test/build/lint results with exact commands and pass/fail status.
+6. Any tests that could not be run and the reason.
+7. Android 10+ compatibility findings.
+8. Known remaining bottlenecks and risks.
+9. Confirmation that no PC dependency was introduced and no secret/API key was committed.
+10. A short manual test checklist for installing the APK on a physical Android 10+ phone.
+18. Execution behavior
+Start by auditing and measuring the existing repository. Do not respond with a generic guide only. Make the actual code changes in the imported MAX-phone project, run the available checks, and report what was genuinely verified. If a device or benchmark runner is unavailable, do not fabricate the result—implement what can be safely implemented and clearly mark the remaining device validation.
+
+Preserve existing functionality. Do not delete features, replace the architecture, regenerate the whole project, or overwrite files wholesale just to simplify the task. Before a large change, explain the specific evidence and limit the change to the smallest responsible fix.
+MASTER PROMPT — END
+Recommended Google AI Studio workflow
+1. Open Google AI Studio Build mode.
+2. Choose the native Android app option, not the web-app option.
+3. Use Import from GitHub to import ANONYMOUSworld112/MAX-phone.
+4. Confirm the imported project is Kotlin + Jetpack Compose and that the correct repository/branch is selected.
+5. Download a ZIP or create a Git checkpoint before major changes.
+6. Paste the master prompt above. Let the agent audit and establish a baseline before asking it to implement Phase 1.
+7. Work phase-by-phase. After each phase, inspect the diff, run tests/build, and sync the verified change to GitHub.
+8. Install the APK on physical Android 10+ devices. Emulator/browser preview alone is not sufficient to validate scrolling, memory pressure, battery behavior, or OEM notification restrictions.
+Official references
+- Google AI Studio Build mode, native Android projects and GitHub import/sync: https://ai.google.dev/gemini-api/docs/aistudio-build-mode
+- Jetpack Compose performance: https://developer.android.com/develop/ui/compose/performance
+- Compose best practices: https://developer.android.com/develop/ui/compose/performance/bestpractices
+- Compose stability: https://developer.android.com/develop/ui/compose/performance/stability
+- Compose tooling and tracing: https://developer.android.com/develop/ui/compose/performance/tooling
+- Slow/frozen frame guidance: https://developer.android.com/topic/performance/issues/render
+- Android alarms: https://developer.android.com/develop/background-work/services/alarms
+- Android persistent background work: https://developer.android.com/develop/background-work/background-tasks/persistent

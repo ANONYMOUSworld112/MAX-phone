@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;background-color:#11131b;color:#e1e1ed;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {darkMode: "class", theme: {extend: {colors: {"tertiary-fixed-dim": "#c8c6c4", "on-primary-fixed": "#1c1c19", "on-secondary-container": "#bbb8b5", primary: "#c9c6c2", tertiary: "#c8c6c4", "on-tertiary-fixed-variant": "#474745", "on-primary": "#31302e", "inverse-surface": "#e6e1e1", "surface-container-lowest": "#0f0e0e", "tertiary-fixed": "#e5e2e0", "surface-container-low": "#1d1b1b", "surface-variant": "#363434", secondary: "#c9c6c3", "on-tertiary-container": "#2a2a29", "inverse-primary": "#605e5b", background: "#141313", "on-tertiary-fixed": "#1c1c1b", "secondary-container": "#4a4947", surface: "#141313", "on-primary-fixed-variant": "#484744", "secondary-fixed": "#e5e2df", "primary-container": "#93908d", "error-container": "#93000a", "inverse-on-surface": "#323030", "on-background": "#e6e1e1", "on-surface": "#e6e1e1", "on-surface-variant": "#c9c6be", "on-secondary": "#31302f", "surface-tint": "#c9c6c2", "on-secondary-fixed-variant": "#484645", "outline-variant": "#484740", "on-tertiary": "#31302f", "on-error-container": "#ffdad6", "on-primary-container": "#2a2a27", "surface-container": "#211f1f", "surface-bright": "#3b3939", "on-error": "#690005", "primary-fixed": "#e6e2de", outline: "#939189", "surface-container-highest": "#363434", "surface-dim": "#141313", "primary-fixed-dim": "#c9c6c2", "surface-container-high": "#2b2a2a", "tertiary-container": "#92908f", "on-secondary-fixed": "#1c1b1a", error: "#ffb4ab", "secondary-fixed-dim": "#c9c6c3"}, borderRadius: {DEFAULT: "1rem", lg: "2rem", xl: "3rem", full: "9999px"}, spacing: {"space-md": "1rem", "space-xs": "0.25rem", "margin-mobile": "1rem", gutter: "1rem", margin: "1.25rem", "space-xl": "2rem", "space-lg": "1.5rem", "gutter-mobile": "0.75rem", "space-sm": "0.5rem"}, fontFamily: {"title-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "title-md": ["Inter"], "headline-lg-mobile": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"], "label-lg": ["Inter"], "label-sm": ["Inter"], "display-lg": ["Plus Jakarta Sans"], "label-md": ["Inter"], "body-lg": ["Inter"], "body-sm": ["Inter"], "body-md": ["Inter"], "display-lg-mobile": ["Plus Jakarta Sans"], headline: ["Plus Jakarta Sans"], display: ["Plus Jakarta Sans"], body: ["Inter"], label: ["Inter"]}, fontSize: {"title-lg": ["18px", {lineHeight: "24px", fontWeight: "600"}], "headline-md": ["20px", {lineHeight: "28px", letterSpacing: "-0.01em", fontWeight: "600"}], "title-md": ["16px", {lineHeight: "24px", fontWeight: "600"}], "headline-lg-mobile": ["24px", {lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "600"}], "headline-lg": ["28px", {lineHeight: "36px", letterSpacing: "-0.01em", fontWeight: "600"}], "label-lg": ["14px", {lineHeight: "20px", letterSpacing: "0.01em", fontWeight: "500"}], "label-sm": ["10px", {lineHeight: "14px", letterSpacing: "0.04em", fontWeight: "600"}], "display-lg": ["40px", {lineHeight: "48px", letterSpacing: "-0.02em", fontWeight: "600"}], "label-md": ["12px", {lineHeight: "16px", letterSpacing: "0.02em", fontWeight: "500"}], "body-lg": ["16px", {lineHeight: "24px", fontWeight: "400"}], "body-sm": ["12px", {lineHeight: "16px", fontWeight: "400"}], "body-md": ["14px", {lineHeight: "20px", fontWeight: "400"}], "display-lg-mobile": ["32px", {lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "600"}]}}}};</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body-md text-body-md min-h-screen flex flex-col antialiased selection:bg-primary selection:text-on-primary"><header class="fixed top-0 w-full z-50 pt-safe bg-surface/85 backdrop-blur-xl shadow-[0_1px_12px_rgba(0,0,0,0.4)]"><div class="h-6 px-margin-mobile flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant select-none"><span>09:41</span><div class="flex items-center gap-1.5"><span class="material-symbols-outlined text-[14px]">signal_cellular_alt</span><span class="material-symbols-outlined text-[14px]">wifi</span><span class="material-symbols-outlined text-[14px]">battery_full</span></div></div><div class="h-14 px-margin-mobile flex items-center justify-between"><div class="flex items-center gap-space-sm"><img alt="MAX Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrBT_HdV9-NAuQ1Tdd6WvMBJvw36j9YwLVoN9nwlYs2BIyug8LOuHw9whWR8xMdRnmGuOQ_AKQHQOrOqwjjfn4sD5Ki6zZObHEaYl8UUejntmNtGt44Vw4UGwVRjpkwsKYpurV2JDaMXPZOKNNHzYh9YXh6Xw28mdFY1J-2KFhyKQ4ALiiYAYsGYtiJ_0zE7SVfZtXYMEfKSqbwBOeP86vjnD1g7bKH2T0-9F5pa69L5"/><div class="flex flex-col"><span class="font-label-sm text-label-sm text-primary tracking-widest uppercase">MAX AI</span><h1 class="font-title-md text-title-md text-on-surface leading-tight">Studio</h1></div></div><div class="flex items-center gap-space-xs"><button class="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-primary transition-colors active:scale-95"><span class="material-symbols-outlined text-[20px]">search</span></button><div class="w-11 h-11 flex items-center justify-center"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCBPI89ANNOCsqa-ATzSfsQdufPwmVud9-9KosINtx7hO75Wi63J9LUzCXNqG5PEjhJ8jdO7WbwrPsuZxVx3Gj0VR63Ip_sVBl5r21jxVgRX2IiQ4KDG3tfUW6AEaBKrAGD5gJYUFww1BNCY2Ob6V_q379CEwcm2lnLd9gCUkvCbhv8cMC-oRr-tzGTPioPJMfvz-eh1CF67cBdBAacgudigpuYiOsRgIaK2NEXdf0"/></div></div></div></header><main class="flex-1 w-full pt-20 pb-24 px-margin-mobile bg-surface"><div class="flex flex-col w-full space-y-space-lg">
+<!-- Subtle Ambient Glow Backdrop -->
+<div class="relative overflow-hidden rounded-lg bg-surface-container-low p-space-md shadow-xl">
+<div class="absolute -right-12 -top-12 h-44 w-44 rounded-full bg-primary/10 blur-3xl pointer-events-none"></div>
+<div class="absolute -left-10 -bottom-10 h-36 w-36 rounded-full bg-secondary/10 blur-2xl pointer-events-none"></div>
+<!-- Header Section with Greeting & Gallery Link -->
+<div class="relative z-10 flex flex-col space-y-space-xs">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="inline-flex items-center gap-1 rounded-full bg-surface-container-high px-space-sm py-0.5 font-label-sm text-label-sm text-primary uppercase tracking-wider">
+<span class="material-symbols-outlined text-[13px] text-primary" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+            Gemini 2.5 Flash
+          </span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">· Studio Core</span>
+</div>
+<a class="group flex items-center gap-1 font-label-md text-label-md text-primary hover:text-tertiary transition-colors" href="#gallery">
+<span>Explore Gallery</span>
+<span class="material-symbols-outlined text-[15px] transition-transform group-hover:translate-x-0.5">arrow_forward</span>
+</a>
+</div>
+<div class="pt-space-xs">
+<span class="font-label-md text-label-md text-tertiary font-medium">Welcome back, Maya</span>
+<h2 class="font-display-lg-mobile text-display-lg-mobile text-on-surface font-semibold tracking-tight">
+          MAX STUDIO
+        </h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+          Create anything with AI. Precision visual synthesis fueled by deep dark-luxe aesthetics.
+        </p>
+</div>
+</div>
+</div>
+<!-- Prompt Formulation Card -->
+<div class="flex flex-col space-y-space-md rounded-lg bg-surface-container p-space-md shadow-md">
+<!-- Prompt Field -->
+<div class="flex flex-col space-y-space-xs">
+<div class="flex items-center justify-between">
+<label class="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1.5" for="studio-prompt">
+<span class="material-symbols-outlined text-[16px] text-primary">edit_note</span>
+          Creative Prompt
+        </label>
+<button class="flex items-center gap-1 font-label-sm text-label-sm text-primary hover:text-tertiary active:scale-95 transition-all" id="btn-surprise-me">
+<span class="material-symbols-outlined text-[13px]">cyclone</span>
+          Surprise prompt
+        </button>
+</div>
+<div class="relative w-full rounded-DEFAULT bg-surface-container-lowest focus-within:ring-1 focus-within:ring-primary/40 transition-all p-space-sm">
+<textarea class="w-full bg-transparent font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none resize-none leading-relaxed" id="studio-prompt" placeholder="Describe the subject, lighting, and style in natural language..." rows="3">A futuristic Obsidian Black and Soft Gold smartphone on a dark slate table, cinematic lighting</textarea>
+<div class="flex items-center justify-between pt-space-xs">
+<span class="font-label-sm text-label-sm text-on-surface-variant/70">89 / 500 chars</span>
+<div class="flex items-center gap-1.5">
+<button class="rounded-full p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors" title="Clear prompt">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+<button class="flex items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 font-label-sm text-label-sm text-primary hover:bg-surface-container-highest transition-colors" title="Enhance prompt with Gemini">
+<span class="material-symbols-outlined text-[12px]" style="font-variation-settings: 'FILL' 1;">magic_button</span>
+              Enhance
+            </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Reference Image Upload Slot -->
+<div class="flex flex-col space-y-space-xs">
+<span class="font-label-md text-label-md text-on-surface font-medium flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">image_search</span>
+        Style &amp; Composition Reference
+      </span>
+<div class="group relative flex flex-col items-center justify-center rounded-DEFAULT bg-surface-container-lowest p-space-md text-center transition-all hover:bg-surface-container-high/60 cursor-pointer active:scale-[0.99]">
+<div class="flex h-11 w-11 items-center justify-center rounded-full bg-surface-container text-primary shadow-sm group-hover:scale-110 transition-transform">
+<span class="material-symbols-outlined text-[22px]">add_photo_alternate</span>
+</div>
+<div class="mt-space-xs flex flex-col items-center">
+<p class="font-title-md text-title-md text-on-surface">Tap to upload photo or drag file here</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Optional image to guide generation style or composition</p>
+</div>
+<div class="mt-space-sm flex items-center gap-2">
+<span class="rounded bg-surface-container-high px-1.5 py-0.5 font-label-sm text-label-sm text-on-surface-variant">PNG</span>
+<span class="rounded bg-surface-container-high px-1.5 py-0.5 font-label-sm text-label-sm text-on-surface-variant">WEBP</span>
+<span class="rounded bg-surface-container-high px-1.5 py-0.5 font-label-sm text-label-sm text-on-surface-variant">JPG</span>
+<span class="rounded bg-surface-container-high px-1.5 py-0.5 font-label-sm text-label-sm text-on-surface-variant">Max 25MB</span>
+</div>
+</div>
+</div>
+<!-- Aspect Ratio & Quality Filter Chips -->
+<div class="flex flex-col space-y-space-xs">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Canvas Preset &amp; Fidelity</span>
+<div class="flex flex-wrap items-center gap-2">
+<!-- Square Chip (Active) -->
+<button class="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-label-md text-label-md text-on-primary shadow-sm font-semibold transition-transform active:scale-95">
+<span class="material-symbols-outlined text-[16px]">crop_square</span>
+          Square (1:1)
+        </button>
+<!-- Portrait Chip -->
+<button class="flex items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1.5 font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-all active:scale-95">
+<span class="material-symbols-outlined text-[16px]">crop_portrait</span>
+          Portrait (9:16)
+        </button>
+<!-- Landscape Chip -->
+<button class="flex items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1.5 font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-all active:scale-95">
+<span class="material-symbols-outlined text-[16px]">crop_landscape</span>
+          Landscape (16:9)
+        </button>
+<!-- HD Quality Chip -->
+<button class="flex items-center gap-1.5 rounded-full bg-surface-container-high px-3 py-1.5 font-label-md text-label-md text-secondary hover:text-primary transition-all active:scale-95">
+<span class="material-symbols-outlined text-[15px]" style="font-variation-settings: 'FILL' 1;">high_density</span>
+          HD Quality (4K Ultra)
+        </button>
+</div>
+</div>
+<!-- Control Row: Voice Prompt, Generate Image, History -->
+<div class="flex items-center gap-2 pt-space-xs">
+<!-- Voice Prompt Button -->
+<button class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-surface-container-low text-primary shadow-sm hover:bg-surface-container-high active:scale-90 transition-transform" id="btn-voice-prompt" title="Dictate prompt with Voice">
+<span class="material-symbols-outlined text-[22px]">mic</span>
+</button>
+<!-- Generate Image (Primary CTA) -->
+<button class="group relative flex h-12 flex-1 items-center justify-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-primary via-secondary to-primary-container font-label-lg text-label-lg text-on-primary font-bold shadow-[0_0_24px_-4px_rgba(229,192,123,0.35)] active:scale-[0.98] transition-all" id="btn-generate-action">
+<span class="material-symbols-outlined text-[20px] transition-transform group-hover:rotate-12" style="font-variation-settings: 'FILL' 1;">arrow_back_ios_new</span>
+<span>Generate Image</span>
+<div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+</button>
+<!-- History Quick Button -->
+<a class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary hover:bg-surface-container-high active:scale-90 transition-transform" href="#history-feed" title="View Generation History">
+<span class="material-symbols-outlined text-[20px]">history</span>
+</a>
+</div>
+</div>
+<!-- Realtime Generation Progress Status Card -->
+<div class="flex flex-col space-y-space-md rounded-lg bg-surface-container-low p-space-md shadow-lg relative overflow-hidden">
+<!-- Ambient Gold Bar Glow on Left -->
+<div class="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-primary via-secondary to-transparent"></div>
+<!-- Card Title and Status Info -->
+<div class="flex items-start justify-between">
+<div class="flex items-center gap-space-sm">
+<div class="relative flex h-10 w-10 items-center justify-center rounded-full bg-surface-container text-primary shadow-inner">
+<span class="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
+</div>
+<div class="flex flex-col">
+<h3 class="font-title-md text-title-md text-on-surface font-semibold">
+            Synthesizing Image with Gemini Pro Vision
+          </h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">
+            Applying lighting models and rendering details... 75%
+          </p>
+</div>
+</div>
+<span class="rounded-full bg-surface-container px-2 py-0.5 font-label-sm text-label-sm font-semibold text-primary">
+        75%
+      </span>
+</div>
+<!-- Glowing Gold Progress Bar -->
+<div class="relative h-2 w-full overflow-hidden rounded-full bg-surface-container-lowest">
+<div class="h-full rounded-full bg-gradient-to-r from-secondary to-primary shadow-[0_0_12px_rgba(255,221,159,0.7)] transition-all duration-500" style="width: 75%;"></div>
+</div>
+<!-- 4 Stages Checklist -->
+<div class="grid grid-cols-1 gap-2 pt-space-xs">
+<!-- Stage 1: Done -->
+<div class="flex items-center justify-between rounded bg-surface-container/60 px-3 py-1.5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<span class="font-body-sm text-body-sm text-on-surface">Parsing prompt &amp; stylistic semantics</span>
+</div>
+<span class="font-label-sm text-label-sm text-primary">Done</span>
+</div>
+<!-- Stage 2: Done -->
+<div class="flex items-center justify-between rounded bg-surface-container/60 px-3 py-1.5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<span class="font-body-sm text-body-sm text-on-surface">Generating latent space diffusion geometry</span>
+</div>
+<span class="font-label-sm text-label-sm text-primary">Done</span>
+</div>
+<!-- Stage 3: In Progress (Pulsating) -->
+<div class="flex items-center justify-between rounded bg-primary/10 px-3 py-1.5 ring-0">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined animate-pulse text-[18px] text-secondary">hourglass_top</span>
+<span class="font-body-sm text-body-sm font-medium text-primary">Refining textures &amp; specular gold reflections</span>
+</div>
+<span class="font-label-sm text-label-sm animate-pulse text-secondary font-bold">In progress</span>
+</div>
+<!-- Stage 4: Waiting -->
+<div class="flex items-center justify-between rounded bg-surface-container/40 px-3 py-1.5 opacity-60">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant">radio_button_unchecked</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Final upscaling &amp; HDR color calibration</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Queued</span>
+</div>
+</div>
+</div>
+<!-- Recent Creations Grid ("Image Generation History") -->
+<div class="flex flex-col space-y-space-sm pt-space-xs" id="history-feed">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[20px] text-primary">collections</span>
+<h3 class="font-headline-md text-headline-md text-on-surface font-semibold">Image Generation History</h3>
+</div>
+<button class="font-label-sm text-label-sm text-on-surface-variant hover:text-primary transition-colors">
+        View All (18)
+      </button>
+</div>
+<!-- Creation Cards List / Grid -->
+<div class="grid grid-cols-1 gap-space-md">
+<!-- Card 1: Obsidian Watch Concept -->
+<div class="group relative flex flex-col overflow-hidden rounded-lg bg-surface-container shadow-md transition-all hover:shadow-xl">
+<div class="relative h-48 w-full overflow-hidden bg-surface-container-lowest">
+<img class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" data-alt="An artisanal luxury watch crafted in brushed obsidian black ceramic and polished soft champagne gold trims, resting on a matte slate surface with warm dramatic directional lighting and fine metallic reflections in 4K resolution." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDhNwG5BNABHivLMbh3RkH4CSHf5YE2oJz4KTN9E5UoFfQcwP0M4FS_zi2hmnLgSC2wJ5feg7yB8qkE4zGlnYvWLKbaEWJhLfs9sHnJIenivOpryWTvVAS2gG2TfSfKt9h6xs-Fls3VR3XsIs3vWuoTzDyG0Ht0sDuTv5oW0e7vY4pNfU-kh9C9WMiVUejmtiQ-1BlKgYeOmeLCC8j-Rg14_k3EXVtKktI4xPOAT-M"/>
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container via-transparent to-transparent"></div>
+<!-- Floating Tags -->
+<div class="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+<span class="rounded-full bg-surface-container-lowest/80 backdrop-blur-md px-2 py-0.5 font-label-sm text-label-sm text-primary font-bold">
+              4K Ultra
+            </span>
+<button class="h-7 w-7 rounded-full bg-surface-container-lowest/80 backdrop-blur-md flex items-center justify-center text-on-surface hover:text-primary transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</div>
+<div class="flex flex-col p-space-sm space-y-1">
+<div class="flex items-center justify-between">
+<h4 class="font-title-md text-title-md text-on-surface font-semibold group-hover:text-primary transition-colors truncate">
+              Obsidian Watch Concept
+            </h4>
+<div class="flex items-center gap-1 text-on-surface-variant">
+<button class="p-1 hover:text-primary transition-colors" title="Download">
+<span class="material-symbols-outlined text-[18px]">download</span>
+</button>
+<button class="p-1 hover:text-primary transition-colors" title="Remix Prompt">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+</button>
+</div>
+</div>
+<div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[13px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+              Gemini Pro Vision
+            </span>
+<span>·</span>
+<span>Dec 1, 2026</span>
+</div>
+</div>
+</div>
+<!-- Card 2: Kyoto Garden at Dusk -->
+<div class="group relative flex flex-col overflow-hidden rounded-lg bg-surface-container shadow-md transition-all hover:shadow-xl">
+<div class="relative h-48 w-full overflow-hidden bg-surface-container-lowest">
+<img class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" data-alt="A tranquil Japanese stone garden in Kyoto during twilight dusk, glowing stone lanterns with warm amber light, dark raked gravel reflecting golden sky highlights, soft moss accents, cinematic high definition photo." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBJd-H_M6iZFsOBpa2nGsrkudbk6h3XObNwSJE6HzjgtQwHfl5gpsq5LaPrFLb1T2ihThsbczC1WwxN1jK8BvLh4b7GB_jZHXOO8TDue3p84Xh1hX-GN1BnkwHFViBec4q7rFAWnf4lekzB1HTGPBGMEU8wRDfDof7c2Lp58kjfvi4BMXXy4W6bzMMixWQBrGRn3yQooGHno86jqzOGqaaCxqrX-X4WNmfiFGSyZgg"/>
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container via-transparent to-transparent"></div>
+<div class="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+<span class="rounded-full bg-surface-container-lowest/80 backdrop-blur-md px-2 py-0.5 font-label-sm text-label-sm text-secondary font-bold">
+              HD Quality
+            </span>
+<button class="h-7 w-7 rounded-full bg-surface-container-lowest/80 backdrop-blur-md flex items-center justify-center text-on-surface hover:text-primary transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</div>
+<div class="flex flex-col p-space-sm space-y-1">
+<div class="flex items-center justify-between">
+<h4 class="font-title-md text-title-md text-on-surface font-semibold group-hover:text-primary transition-colors truncate">
+              Kyoto Garden at Dusk
+            </h4>
+<div class="flex items-center gap-1 text-on-surface-variant">
+<button class="p-1 hover:text-primary transition-colors" title="Download">
+<span class="material-symbols-outlined text-[18px]">download</span>
+</button>
+<button class="p-1 hover:text-primary transition-colors" title="Remix Prompt">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+</button>
+</div>
+</div>
+<div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[13px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+              Gemini Pro Vision
+            </span>
+<span>·</span>
+<span>Nov 30, 2026</span>
+</div>
+</div>
+</div>
+<!-- Card 3: Abstract Gold Waves -->
+<div class="group relative flex flex-col overflow-hidden rounded-lg bg-surface-container shadow-md transition-all hover:shadow-xl">
+<div class="relative h-48 w-full overflow-hidden bg-surface-container-lowest">
+<img class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" data-alt="Fluid sculptural fluid waves flowing dynamically in space, crafted from molten champagne gold and obsidian dark glass with ambient bioluminescent rim lighting, fine 3D procedural textures, 4K render." src="https://lh3.googleusercontent.com/aida-public/AB6AXuC02u7axIry4th8CoEda6HRkWwhhSmzCyZMM8WwlEBQJ68mcaesKm2zyb9nDsbM0-wuUIXGXJi3kIWt4maC_IoSW9vX-0Hsv-yyKHZgBQTxfxY_j_JrMMC8lZE60fKg1H0ILF1y_VbsTohtdh9ztNS6o0mlKOQ6vwjq1RBbmpYBJX_3rhLkahHr4gqatPexWgeKIW2Lseny6dBXeb-jRT93vTHTizzORTZL31LY7hA"/>
+<div class="absolute inset-0 bg-gradient-to-t from-surface-container via-transparent to-transparent"></div>
+<div class="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+<span class="rounded-full bg-surface-container-lowest/80 backdrop-blur-md px-2 py-0.5 font-label-sm text-label-sm text-primary font-bold">
+              4K Ultra
+            </span>
+<button class="h-7 w-7 rounded-full bg-surface-container-lowest/80 backdrop-blur-md flex items-center justify-center text-on-surface hover:text-primary transition-colors">
+<span class="material-symbols-outlined text-[16px]">more_vert</span>
+</button>
+</div>
+</div>
+<div class="flex flex-col p-space-sm space-y-1">
+<div class="flex items-center justify-between">
+<h4 class="font-title-md text-title-md text-on-surface font-semibold group-hover:text-primary transition-colors truncate">
+              Abstract Gold Waves
+            </h4>
+<div class="flex items-center gap-1 text-on-surface-variant">
+<button class="p-1 hover:text-primary transition-colors" title="Download">
+<span class="material-symbols-outlined text-[18px]">download</span>
+</button>
+<button class="p-1 hover:text-primary transition-colors" title="Remix Prompt">
+<span class="material-symbols-outlined text-[18px]">tune</span>
+</button>
+</div>
+</div>
+<div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<span class="inline-flex items-center gap-1 text-primary">
+<span class="material-symbols-outlined text-[13px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+              Gemini Pro Vision
+            </span>
+<span>·</span>
+<span>Nov 29, 2026</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+  // Ensure interactive delight for Studio controls
+  (function initStudioMicroInteractions() {
+    const surpriseBtn = document.getElementById('btn-surprise-me');
+    const promptTextarea = document.getElementById('studio-prompt');
+    const generateBtn = document.getElementById('btn-generate-action');
+    const voiceBtn = document.getElementById('btn-voice-prompt');
+
+    const samplePrompts = [
+      "A cinematic obsidian hypercar with flowing liquid gold neon accents on a rain-slicked Tokyo expressway, photorealistic 8K.",
+      "Minimalist architectural pavilion sculpted in dark basalt stone and warm teak wood, illuminated by a low desert golden hour sun.",
+      "Macro shot of mechanical watch tourbillon gears crafted from champagne gold and dark titanium, cinematic depth of field.",
+      "An obsidian monolith hovering above a calm golden sea under a starry night sky, surrealism, warm luminescence."
+    ];
+
+    if (surpriseBtn && promptTextarea) {
+      surpriseBtn.addEventListener('click', () => {
+        const randomPrompt = samplePrompts[Math.floor(Math.random() * samplePrompts.length)];
+        promptTextarea.value = randomPrompt;
+        promptTextarea.focus();
+      });
+    }
+
+    if (generateBtn) {
+      generateBtn.addEventListener('click', () => {
+        generateBtn.classList.add('scale-95');
+        setTimeout(() => generateBtn.classList.remove('scale-95'), 180);
+      });
+    }
+
+    if (voiceBtn) {
+      let isRecording = false;
+      voiceBtn.addEventListener('click', () => {
+        isRecording = !isRecording;
+        if (isRecording) {
+          voiceBtn.classList.add('bg-primary', 'text-on-primary', 'animate-pulse');
+          voiceBtn.classList.remove('bg-surface-container-low', 'text-primary');
+        } else {
+          voiceBtn.classList.remove('bg-primary', 'text-on-primary', 'animate-pulse');
+          voiceBtn.classList.add('bg-surface-container-low', 'text-primary');
+        }
+      });
+    }
+
+    // Set active navigation tab highlight to 'Studio'
+    const studioNavLink = document.querySelector('nav a[data-path="studio"]');
+    if (studioNavLink) {
+      const activeClasses = (studioNavLink.closest('nav')?.dataset.activeClasses || 'text-primary font-semibold').split(' ');
+      studioNavLink.classList.add(...activeClasses);
+      const iconSpan = studioNavLink.querySelector('.material-symbols-outlined');
+      if (iconSpan) {
+        iconSpan.style.fontVariationSettings = "'FILL' 1";
+      }
+    }
+  })();
+</script></main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface-container-low/95 backdrop-blur-xl shadow-[0_-4px_24px_rgba(0,0,0,0.6)]" data-active-classes="text-primary font-semibold"><div class="h-16 px-space-xs grid grid-cols-5 items-center justify-items-center"><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="home" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">mic</span></div><span class="font-label-sm text-label-sm tracking-tight">Home</span></a><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95 relative" data-path="tasks" href="#"><div class="relative flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">check_box</span><span class="absolute top-0 right-1 px-1 bg-secondary text-on-secondary rounded-full font-label-sm text-[9px] leading-none py-0.5 min-w-[14px] text-center font-bold">3</span></div><span class="font-label-sm text-label-sm tracking-tight">Tasks</span></a><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="calendar" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">calendar_today</span></div><span class="font-label-sm text-label-sm tracking-tight">Calendar</span></a><a aria-current="page" class="flex flex-col items-center justify-center w-full h-12 transition-all active:scale-95 text-primary font-semibold" data-path="studio" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">auto_awesome</span></div><span class="font-label-sm text-label-sm tracking-tight">Studio</span></a><a class="flex flex-col items-center justify-center w-full h-12 text-on-surface-variant hover:text-on-surface transition-all active:scale-95" data-path="more" href="#"><div class="flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">more_horiz</span></div><span class="font-label-sm text-label-sm tracking-tight">More</span></a></div></nav></body></html>
