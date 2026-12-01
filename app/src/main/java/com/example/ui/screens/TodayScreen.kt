@@ -98,6 +98,7 @@ import com.example.data.local.TaskCategoryEntity
 import com.example.data.local.TaskEntity
 import com.example.data.local.UserPreferences
 import com.example.data.repository.formatInr
+import com.example.ui.components.rememberVoiceHapticController
 import com.example.data.repository.formatShortTime
 import com.example.data.repository.isSameLocalDay
 import com.example.platform.DailyDigestSummary
@@ -1220,8 +1221,12 @@ private fun GeminiScheduleStreamSection(
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.weight(1f)
                     )
+                    val haptics = rememberVoiceHapticController()
                     IconButton(
-                        onClick = onNavigateToCommand,
+                        onClick = {
+                            haptics.onVoiceInputPressed()
+                            onNavigateToCommand()
+                        },
                         modifier = Modifier
                             .size(42.dp)
                             .clip(CircleShape)

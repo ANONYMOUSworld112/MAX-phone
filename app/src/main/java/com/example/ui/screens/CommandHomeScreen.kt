@@ -98,7 +98,9 @@ import com.example.ui.CommandStage
 import com.example.ui.InteractionMode
 import com.example.ui.MonitoredActivityItem
 import com.example.ui.MonitoredActivityKind
+import com.example.ui.components.ObserveAiProcessingHapticEffect
 import com.example.ui.components.rememberSmoothFlingBehavior
+import com.example.ui.components.rememberVoiceHapticController
 import com.example.ui.components.resolveTalkButtonState
 import com.example.ui.theme.MonoFontFamily
 import java.text.SimpleDateFormat
@@ -814,6 +816,11 @@ private fun UnifiedChatInteractionView(
 ) {
     val chatListState = rememberLazyListState()
     val smoothFling = rememberSmoothFlingBehavior()
+    val haptics = rememberVoiceHapticController()
+
+    ObserveAiProcessingHapticEffect(
+        isProcessing = stage is CommandStage.Processing || liveState.isProcessing
+    )
 
     val chronologicalTurns = remember(sharedConversationTurns, liveState.transcripts) {
         if (sharedConversationTurns.isNotEmpty()) {
@@ -1087,6 +1094,7 @@ private fun UnifiedChatInteractionView(
                             )
                             OutlinedButton(
                                 onClick = {
+                                    haptics.onVoiceInputPressed()
                                     onSwitchToLiveMode()
                                     if (!isLiveActive) onStartGeminiLive()
                                 },
@@ -1394,6 +1402,7 @@ private fun UnifiedChatBottomComposer(
     onSubmitCommand: (String) -> Unit,
     onToggleVoiceInput: () -> Unit
 ) {
+    val haptics = rememberVoiceHapticController()
     // Capsule Chat Composer matching code_d9a79d00.html: (+, attach, "Message MAX...", mic, upward arrow)
     Box(
         modifier = Modifier
@@ -1447,7 +1456,10 @@ private fun UnifiedChatBottomComposer(
                     keyboardActions = KeyboardActions(onSend = { onSubmitCommand(inputText) })
                 )
                 FilledIconButton(
-                    onClick = onToggleVoiceInput,
+                    onClick = {
+                        haptics.onVoiceInputPressed()
+                        onToggleVoiceInput()
+                    },
                     modifier = Modifier
                         .size(40.dp)
                         .testTag("chat_voice_button"),

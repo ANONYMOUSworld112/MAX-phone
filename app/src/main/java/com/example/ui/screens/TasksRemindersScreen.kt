@@ -103,6 +103,7 @@ import com.example.ui.BreakdownDialogState
 import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.CategoryBadgePill
 import com.example.ui.components.CategoryFilterRow
+import com.example.ui.components.rememberVoiceHapticController
 import com.example.ui.components.DateGroupHeaderRow
 import com.example.ui.components.DateWiseTaskGroup
 import com.example.ui.components.DoneSoFarSummaryCard
@@ -1375,9 +1376,13 @@ private fun ColumnScope.RemindersTabSection(
         }
     }
 
+    val haptics = rememberVoiceHapticController()
     // MAX Voice Context Hero Card (code_107ad368.html)
     Surface(
-        onClick = onShowAddReminderDialog,
+        onClick = {
+            haptics.onVoiceInputPressed()
+            onShowAddReminderDialog()
+        },
         color = Color(0xFF1D1B1B),
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),

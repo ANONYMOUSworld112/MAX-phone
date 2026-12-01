@@ -85,8 +85,10 @@ import com.example.data.remote.LiveTranscriptItem
 import com.example.data.remote.VoiceInteractionPhase
 import com.example.platform.SpeechState
 import com.example.ui.CommandStage
+import com.example.ui.components.ObserveAiProcessingHapticEffect
 import com.example.ui.components.TalkButtonState
 import com.example.ui.components.rememberTalkButtonAnimationController
+import com.example.ui.components.rememberVoiceHapticController
 import com.example.ui.components.resolveTalkButtonState
 import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
@@ -115,6 +117,15 @@ internal fun InteractiveVoiceAssistantStage(
     var previewState by remember { mutableStateOf<TalkButtonState?>(null) }
     val orbInteraction = remember { MutableInteractionSource() }
     val isPressed by orbInteraction.collectIsPressedAsState()
+    val haptics = rememberVoiceHapticController()
+    var triggeredOnOrbPress by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPressed) {
+        if (isPressed) {
+            triggeredOnOrbPress = true
+            haptics.onVoiceInputPressed()
+        }
+    }
 
     val isLive = liveState.connectionState == GeminiLiveConnectionState.LIVE
     val isConnecting = liveState.connectionState == GeminiLiveConnectionState.CONNECTING
@@ -130,6 +141,12 @@ internal fun InteractiveVoiceAssistantStage(
         }
     }
     val effectiveState = if (runtimeState != TalkButtonState.IDLE) runtimeState else (previewState ?: TalkButtonState.IDLE)
+
+    ObserveAiProcessingHapticEffect(
+        isProcessing = effectiveState == TalkButtonState.PROCESSING ||
+            isLiveProcessing ||
+            commandStage is CommandStage.Processing
+    )
 
     val anim = rememberTalkButtonAnimationController(
         state = effectiveState,
@@ -294,6 +311,10 @@ internal fun InteractiveVoiceAssistantStage(
             val spinning = isConnecting || commandStage is CommandStage.Processing
             FilledIconButton(
                 onClick = {
+                    if (!triggeredOnOrbPress) {
+                        haptics.onVoiceInputPressed()
+                    }
+                    triggeredOnOrbPress = false
                     when {
                         isConnecting -> onStopGeminiLive()
                         (isActivelySpeaking || isLiveProcessing) && isLive -> onSwitchToListening()
@@ -372,10 +393,12 @@ internal fun InteractiveVoiceAssistantStage(
                         onClick = {
                             when (pillState) {
                                 TalkButtonState.IDLE -> {
+                                    haptics.onVoiceInputPressed()
                                     previewState = TalkButtonState.IDLE
                                     if (isLive || isConnecting) onStopGeminiLive()
                                 }
                                 TalkButtonState.LISTENING -> {
+                                    haptics.onVoiceInputPressed()
                                     previewState = TalkButtonState.LISTENING
                                     if (isActivelySpeaking) {
                                         onSwitchToListening()
@@ -595,6 +618,16 @@ internal fun GeminiLiveControlDock(
         connectionState == GeminiLiveConnectionState.CONNECTING
     val dockInteraction = remember { MutableInteractionSource() }
     val dockPressed by dockInteraction.collectIsPressedAsState()
+    val haptics = rememberVoiceHapticController()
+    var triggeredOnDockPress by remember { mutableStateOf(false) }
+
+    LaunchedEffect(dockPressed) {
+        if (dockPressed) {
+            triggeredOnDockPress = true
+            haptics.onVoiceInputPressed()
+        }
+    }
+
     val dockAnim = rememberTalkButtonAnimationController(
         state = talkButtonState,
         isPressed = dockPressed,
@@ -650,7 +683,13 @@ internal fun GeminiLiveControlDock(
 
                 if (!isActive) {
                     Button(
-                        onClick = onStartLive,
+                        onClick = {
+                            if (!triggeredOnDockPress) {
+                                haptics.onVoiceInputPressed()
+                            }
+                            triggeredOnDockPress = false
+                            onStartLive()
+                        },
                         interactionSource = dockInteraction,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -687,7 +726,10 @@ internal fun GeminiLiveControlDock(
                     }
 
                     FilledTonalIconButton(
-                        onClick = onStartVoiceCommand,
+                        onClick = {
+                            haptics.onVoiceInputPressed()
+                            onStartVoiceCommand()
+                        },
                         modifier = Modifier
                             .size(46.dp)
                             .testTag("voice_command_mic_button"),
@@ -705,7 +747,10 @@ internal fun GeminiLiveControlDock(
                     }
                 } else {
                     FilledIconButton(
-                        onClick = onTogglePause,
+                        onClick = {
+                            haptics.onVoiceInputPressed()
+                            onTogglePause()
+                        },
                         enabled = connectionState != GeminiLiveConnectionState.CONNECTING,
                         modifier = Modifier
                             .size(56.dp)
@@ -724,7 +769,10 @@ internal fun GeminiLiveControlDock(
                     }
 
                     FilledIconButton(
-                        onClick = onEndLive,
+                        onClick = {
+                            haptics.onVoiceInputPressed()
+                            onEndLive()
+                        },
                         modifier = Modifier
                             .size(46.dp)
                             .testTag("live_end_button"),
