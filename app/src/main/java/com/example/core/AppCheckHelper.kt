@@ -3,94 +3,88 @@ package com.example.core
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.core.content.edit
 import com.example.BuildConfig
-import com.example.R
-import com.example.data.remote.GoogleAuthHelper
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
-import java.util.UUID
 
 private const val TAG = "AppCheckInit"
+
+// App Check contract keys defined by the Firebase SDK and runtime harness.
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
-private const val ROTATION_PREFS = "max_appcheck_security_state"
-private const val KEY_ROTATED_COMPROMISED_TOKEN_V2 = "rotated_compromised_debug_token_v2"
+private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 @Volatile
 private var appCheckConfigured = false
 
 /**
- * Extracts and scrubs any debug token extra from the incoming launch [Intent] on the main thread
- * in O(1) without performing disk I/O or Firebase initialization on the UI thread.
- */
-fun extractAndScrubDebugToken(intent: Intent?): String? {
-    if (intent == null) return null
-    val token = runCatching { intent.getStringExtra(DEBUG_TOKEN_EXTRA) }.getOrNull()
-    if (!token.isNullOrEmpty()) {
-        runCatching { intent.removeExtra(DEBUG_TOKEN_EXTRA) }
-    }
-    return token?.takeIf { it.isNotBlank() }
-}
-
-/**
- * Configures FirebaseApp, Firebase App Check, and FirebaseAuth.
- * Safe to invoke from a background [kotlinx.coroutines.Dispatchers.IO] coroutine so startup frames
- * never block on SharedPreferences disk reads or provider installation.
+ * Configures FirebaseApp and Firebase App Check for Firebase AI Logic (`Firebase.ai`).
+ *
+ * MUST be invoked in `MainActivity.onCreate()` with the launch [intent] BEFORE `setContent`,
+ * ViewModels, or any Firebase operations. Debug secret persistence uses synchronous `.commit()`
+ * so `DebugAppCheckProviderFactory` always reads the registered token immediately.
  */
 @Synchronized
-fun configureAppCheck(context: Context, intent: Intent? = null, explicitDebugToken: String? = null) {
+fun configureAppCheck(context: Context, intent: Intent?) {
     val appContext = context.applicationContext
     try {
-        val incomingToken = explicitDebugToken ?: extractAndScrubDebugToken(intent)
-
+        // 1. Ensure FirebaseApp is initialized
         if (FirebaseApp.getApps(appContext).isEmpty()) {
             FirebaseApp.initializeApp(appContext)
         }
 
         if (BuildConfig.DEBUG) {
-            val persistenceKey = FirebaseApp.getInstance().persistenceKey
-            val debugStore = appContext.getSharedPreferences(
-                "$DEBUG_STORE_PREFIX$persistenceKey",
-                Context.MODE_PRIVATE
-            )
-            val securityPrefs = appContext.getSharedPreferences(ROTATION_PREFS, Context.MODE_PRIVATE)
+            // 2. Debug: Read debug token from launch Intent extra if provided
+            val debugToken = runCatching { intent?.getStringExtra(DEBUG_TOKEN_EXTRA) }.getOrNull()
 
-            if (!incomingToken.isNullOrEmpty()) {
-                val existingSecret = debugStore.getString(DEBUG_SECRET_KEY, null)
-                if (existingSecret != incomingToken) {
-                    debugStore.edit { putString(DEBUG_SECRET_KEY, incomingToken) }
-                }
-                securityPrefs.edit { putBoolean(KEY_ROTATED_COMPROMISED_TOKEN_V2, true) }
-            } else if (!securityPrefs.getBoolean(KEY_ROTATED_COMPROMISED_TOKEN_V2, false)) {
-                // Rotate any previously persisted debug token that was exposed in shared Logcat logs.
-                debugStore.edit { putString(DEBUG_SECRET_KEY, UUID.randomUUID().toString()) }
-                securityPrefs.edit { putBoolean(KEY_ROTATED_COMPROMISED_TOKEN_V2, true) }
+            if (!debugToken.isNullOrEmpty()) {
+                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                val prefs = appContext.getSharedPreferences(
+                    "$DEBUG_STORE_PREFIX$persistenceKey",
+                    Context.MODE_PRIVATE
+                )
+                // CRITICAL: MUST use synchronous commit() (never apply()) so the secret is
+                // persisted before DebugAppCheckProviderFactory reads it.
+                prefs.edit()
+                    .putString(DEBUG_SECRET_KEY, debugToken)
+                    .commit()
+                Log.d(TAG, "App Check debug secret configured successfully.")
+            } else {
+                Log.w(TAG, "No debug token found in Intent extra; reusing persisted App Check debug store.")
             }
-        }
 
-        if (!appCheckConfigured) {
-            if (BuildConfig.DEBUG) {
+            if (!appCheckConfigured) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
-            } else {
-                val siteKey = runCatching { appContext.getString(R.string.recaptcha_site_key) }.getOrNull().orEmpty()
+                appCheckConfigured = true
+                Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            }
+        } else if (!appCheckConfigured) {
+            // 3. Release: Look up recaptcha_site_key safely without throwing Resources.NotFoundException
+            val resId = appContext.resources.getIdentifier(
+                RECAPTCHA_SITE_KEY_RES,
+                "string",
+                appContext.packageName
+            )
+            if (resId != 0) {
+                val siteKey = appContext.getString(resId)
                 if (siteKey.isNotBlank()) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    appCheckConfigured = true
+                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
-                    Log.e(TAG, "Production App Check attestation key is missing.")
+                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
                 }
+            } else {
+                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
             }
-            appCheckConfigured = true
         }
-
-        GoogleAuthHelper.ensureAuthInitialized(appContext)
     } catch (e: Exception) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }

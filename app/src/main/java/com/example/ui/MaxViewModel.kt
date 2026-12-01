@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.TimeZone
 
@@ -1333,15 +1334,20 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 if (prompt.isBlank()) {
                     "Please describe the image you want to create." to null
                 } else {
-                    _imageStudioState.value = _imageStudioState.value.copy(
-                        mode = "CREATE",
+                    val currentStudio = _imageStudioState.value
+                    val candidateBitmap = currentStudio.sourceBitmap ?: currentStudio.generatedBitmap
+                    val wantsEdit = candidateBitmap != null && isEditImagePrompt(prompt)
+                    _imageStudioState.value = currentStudio.copy(
+                        mode = if (wantsEdit) "EDIT" else "CREATE",
+                        sourceBitmap = if (wantsEdit) candidateBitmap else currentStudio.sourceBitmap,
                         prompt = prompt,
                         errorMessage = null
                     )
                     _selectedToolsTab.value = 1
                     _navigationRequests.tryEmit(ROUTE_TOOLS)
                     runImageStudioAction()
-                    "Opened AI Image Studio and started generating \"$prompt\"." to null
+                    val verb = if (wantsEdit) "editing" else "generating"
+                    "Opened AI Image Studio and started $verb \"$prompt\"." to null
                 }
             }
             "start_focus_session" -> {
@@ -1762,8 +1768,12 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             ToolRegistry.GENERATE_IMAGE -> {
                                 val prompt = prop.detail.ifBlank { prop.title }
-                                _imageStudioState.value = _imageStudioState.value.copy(
-                                    mode = "CREATE",
+                                val currentStudio = _imageStudioState.value
+                                val candidateBitmap = currentStudio.sourceBitmap ?: currentStudio.generatedBitmap
+                                val wantsEdit = candidateBitmap != null && isEditImagePrompt(prompt)
+                                _imageStudioState.value = currentStudio.copy(
+                                    mode = if (wantsEdit) "EDIT" else "CREATE",
+                                    sourceBitmap = if (wantsEdit) candidateBitmap else currentStudio.sourceBitmap,
                                     prompt = prompt,
                                     errorMessage = null
                                 )
@@ -2807,7 +2817,8 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         _imageStudioState.value = _imageStudioState.value.copy(
             sourceBitmap = bitmap,
             mode = if (bitmap != null) "EDIT" else _imageStudioState.value.mode,
-            errorMessage = null
+            errorMessage = null,
+            statusMessage = if (bitmap != null) "Photo loaded and ready to edit." else null
         )
     }
 
@@ -2818,8 +2829,24 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             mode = "EDIT",
             sourceBitmap = generated,
             errorMessage = null,
-            statusMessage = "Loaded generated image for editing."
+            statusMessage = "Loaded last image for editing."
         )
+    }
+
+    private fun isEditImagePrompt(prompt: String): Boolean {
+        val lower = prompt.lowercase()
+        return lower.startsWith("edit ") ||
+            lower.startsWith("modify ") ||
+            lower.startsWith("change ") ||
+            lower.startsWith("turn ") ||
+            lower.startsWith("replace ") ||
+            lower.startsWith("remove ") ||
+            lower.contains("edit this") ||
+            lower.contains("edit the image") ||
+            lower.contains("edit photo") ||
+            lower.contains("change background") ||
+            lower.contains("make this") ||
+            lower.contains("add to this")
     }
 
     fun runImageStudioAction() {
@@ -2830,8 +2857,9 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             _imageStudioState.value = state.copy(errorMessage = "Enter a prompt describing the image or edit.")
             return
         }
-        if (state.mode == "EDIT" && state.sourceBitmap == null) {
-            _imageStudioState.value = state.copy(errorMessage = "Pick a photo from your device first to edit it.")
+        val sourceBitmap = state.sourceBitmap
+        if (state.mode == "EDIT" && sourceBitmap == null) {
+            _imageStudioState.value = state.copy(errorMessage = "Pick a photo from your device first (or tap Use Last Image) to edit it.")
             return
         }
         val apiConfig = currentAiBackendConfig()
@@ -2844,25 +2872,31 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val isEditMode = state.mode == "EDIT"
         viewModelScope.launch {
             _imageStudioState.value = _imageStudioState.value.copy(
                 isGenerating = true,
                 errorMessage = null,
-                statusMessage = if (state.mode == "EDIT") "Editing image with Gemini..." else "Creating image with Gemini..."
+                statusMessage = if (isEditMode) {
+                    "Editing image with Gemini (15–60s)..."
+                } else {
+                    "Creating image with Gemini (15–60s)..."
+                }
             )
-            val apiConfig = currentAiBackendConfig()
-            val res = if (state.mode == "EDIT") {
-                searchAndImageService.editImage(state.sourceBitmap!!, cleanPrompt, apiConfig = apiConfig)
-            } else {
-                val learned = repository.getMemoriesSnapshot()
-                searchAndImageService.generateImage(cleanPrompt, learned, apiConfig = apiConfig)
+            val res = withContext(Dispatchers.IO) {
+                if (isEditMode && sourceBitmap != null) {
+                    searchAndImageService.editImage(sourceBitmap, cleanPrompt, apiConfig = apiConfig)
+                } else {
+                    val learned = repository.getMemoriesSnapshot()
+                    searchAndImageService.generateImage(cleanPrompt, learned, apiConfig = apiConfig)
+                }
             }
             when (res) {
                 is MaxResult.Success -> {
                     _imageStudioState.value = _imageStudioState.value.copy(
                         generatedBitmap = res.data,
                         isGenerating = false,
-                        statusMessage = if (state.mode == "EDIT") "Image edited successfully." else "Image created successfully.",
+                        statusMessage = if (isEditMode) "Image edited successfully." else "Image created successfully.",
                         errorMessage = null
                     )
                 }

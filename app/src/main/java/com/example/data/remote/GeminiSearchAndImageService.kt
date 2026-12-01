@@ -16,17 +16,21 @@ import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerateContentResponse
 import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 private const val SEARCH_IMAGE_TAG = "GeminiSearchImage"
 private const val SEARCH_MODEL_NAME = "gemini-3.8-flash"
 private const val IMAGE_MODEL_PRIMARY = "gemini-nano-banana-2.1"
+private const val IMAGE_MODEL_PRO = "gemini-3-pro-image"
 private const val IMAGE_MODEL_FALLBACK = "gemini-3.1-flash-lite-image"
 
 data class WebSource(
@@ -60,7 +64,18 @@ class GeminiSearchAndImageService {
         Firebase.ai.generativeModel(modelName = SEARCH_MODEL_NAME)
     }
 
-    private val primaryImageModel by lazy {
+    // Minimal, safe zero-configuration baseline per Firebase AI Logic image generation guide:
+    // Requesting ResponseModality.IMAGE guarantees an image part is returned instead of text-only chatter.
+    private val primaryImageOnlyModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = IMAGE_MODEL_PRIMARY,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
+    }
+
+    private val primaryImageTextModel by lazy {
         Firebase.ai.generativeModel(
             modelName = IMAGE_MODEL_PRIMARY,
             generationConfig = generationConfig {
@@ -69,9 +84,9 @@ class GeminiSearchAndImageService {
         )
     }
 
-    private val primaryImageOnlyModel by lazy {
+    private val proImageModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = IMAGE_MODEL_PRIMARY,
+            modelName = IMAGE_MODEL_PRO,
             generationConfig = generationConfig {
                 responseModalities = listOf(ResponseModality.IMAGE)
             }
@@ -82,7 +97,7 @@ class GeminiSearchAndImageService {
         Firebase.ai.generativeModel(
             modelName = IMAGE_MODEL_FALLBACK,
             generationConfig = generationConfig {
-                responseModalities = listOf(ResponseModality.TEXT, ResponseModality.IMAGE)
+                responseModalities = listOf(ResponseModality.IMAGE)
             }
         )
     }
@@ -288,15 +303,17 @@ class GeminiSearchAndImageService {
             return MaxResult.Failure(MaxErrors.validationFailed("Describe how you want to edit the selected image."))
         }
 
-        val scaledBitmap = scaleBitmapSafely(sourceBitmap, maxEdgePx = 1280)
+        val normalizedBitmap = withContext(Dispatchers.Default) {
+            prepareBitmapForGemini(sourceBitmap, maxEdgePx = 1024)
+        }
 
         if (apiConfig.isCustomKeyActive) {
             return try {
                 withTimeout(60_000L) {
                     GeminiDirectApiClient.generateImage(
                         config = apiConfig,
-                        prompt = cleanInstruction,
-                        sourceBitmap = scaledBitmap,
+                        prompt = "Edit the provided image according to this instruction and return the edited image: $cleanInstruction",
+                        sourceBitmap = normalizedBitmap,
                         imageModelName = IMAGE_MODEL_PRIMARY
                     )
                 }
@@ -309,8 +326,8 @@ class GeminiSearchAndImageService {
         }
 
         val promptContent = content {
-            image(scaledBitmap)
-            text(cleanInstruction)
+            image(normalizedBitmap)
+            text("Edit the provided image according to this instruction and return the edited image: $cleanInstruction")
         }
         return generateWithFirebaseImageModels { model ->
             model.generateContent(promptContent)
@@ -319,11 +336,12 @@ class GeminiSearchAndImageService {
 
     private suspend fun generateWithFirebaseImageModels(
         invoke: suspend (com.google.firebase.ai.GenerativeModel) -> GenerateContentResponse
-    ): MaxResult<Bitmap> {
+    ): MaxResult<Bitmap> = withContext(Dispatchers.IO) {
         val candidates = listOf(
-            "gemini-nano-banana-2.1 (TEXT+IMAGE)" to primaryImageModel,
-            "gemini-nano-banana-2.1 (IMAGE)" to primaryImageOnlyModel,
-            "gemini-3.1-flash-lite-image (TEXT+IMAGE)" to fallbackImageModel
+            "$IMAGE_MODEL_PRIMARY (IMAGE)" to primaryImageOnlyModel,
+            "$IMAGE_MODEL_PRIMARY (TEXT+IMAGE)" to primaryImageTextModel,
+            "$IMAGE_MODEL_PRO (IMAGE)" to proImageModel,
+            "$IMAGE_MODEL_FALLBACK (IMAGE)" to fallbackImageModel
         )
         var lastErrorMsg: String? = null
 
@@ -334,22 +352,30 @@ class GeminiSearchAndImageService {
                 }
                 val bitmap = extractBitmapFromResponse(response)
                 if (bitmap != null) {
-                    return MaxResult.Success(bitmap)
+                    return@withContext MaxResult.Success(bitmap)
                 }
                 val explanation = response.text?.trim().orEmpty()
                 lastErrorMsg = explanation.ifBlank {
-                    "The image model returned no image. Try describing the scene more clearly."
+                    "The image model returned no image. Try describing the edit or scene more clearly."
                 }
                 Log.w(SEARCH_IMAGE_TAG, "$label returned no bitmap part; text=${explanation.take(120)}")
             } catch (e: TimeoutCancellationException) {
                 Log.e(SEARCH_IMAGE_TAG, "$label timed out", e)
-                return MaxResult.Failure(MaxErrors.aiTimeout())
+                return@withContext MaxResult.Failure(
+                    MaxErrors.aiOfflineOrFailed("Image processing timed out after 60 seconds. Please try again.")
+                )
+            } catch (e: QuotaExceededException) {
+                Log.e(SEARCH_IMAGE_TAG, "$label quota exceeded", e)
+                return@withContext MaxResult.Failure(
+                    MaxErrors.aiOfflineOrFailed(
+                        "Image generation quota exceeded. Please try again shortly or verify your Firebase Blaze plan quota."
+                    )
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 Log.e(SEARCH_IMAGE_TAG, "$label failed: ${e.localizedMessage}", e)
                 lastErrorMsg = e.localizedMessage ?: "Image generation failed."
-                // If App Check / Auth / Network failed completely, no need to keep retrying every variant
                 val lower = lastErrorMsg.lowercase()
                 if (lower.contains("unable to resolve host") || lower.contains("failed to connect")) {
                     break
@@ -357,39 +383,51 @@ class GeminiSearchAndImageService {
             }
         }
 
-        return MaxResult.Failure(
+        MaxResult.Failure(
             MaxErrors.aiOfflineOrFailed(
-                lastErrorMsg ?: "Image generation failed. You can also add a Personal Gemini API Key in Settings."
+                lastErrorMsg ?: "Image generation failed. Please check your connection or try another prompt."
             )
         )
     }
 
     private fun extractBitmapFromResponse(response: GenerateContentResponse): Bitmap? {
-        val parts = response.candidates.firstOrNull()?.content?.parts ?: return null
-        // 1. Standard ImagePart (Bitmap decoded by SDK)
-        val directImage = parts.filterIsInstance<ImagePart>().firstOrNull()?.image
-        if (directImage != null) return directImage
+        for (candidate in response.candidates) {
+            val parts = candidate.content.parts
+            // 1. Standard ImagePart (Bitmap decoded by Firebase AI SDK)
+            val directImage = parts.filterIsInstance<ImagePart>().firstOrNull()?.image
+            if (directImage != null) return directImage
 
-        // 2. Fallback: InlineDataPart containing raw PNG/JPEG/WEBP bytes
-        for (part in parts.filterIsInstance<InlineDataPart>()) {
-            if (part.mimeType.startsWith("image/", ignoreCase = true) && part.inlineData.isNotEmpty()) {
-                val decoded = runCatching {
-                    BitmapFactory.decodeByteArray(part.inlineData, 0, part.inlineData.size)
-                }.getOrNull()
-                if (decoded != null) return decoded
+            // 2. Fallback: InlineDataPart containing raw PNG/JPEG/WEBP bytes
+            for (part in parts.filterIsInstance<InlineDataPart>()) {
+                if (part.mimeType.startsWith("image/", ignoreCase = true) && part.inlineData.isNotEmpty()) {
+                    val decoded = runCatching {
+                        BitmapFactory.decodeByteArray(part.inlineData, 0, part.inlineData.size)
+                    }.getOrNull()
+                    if (decoded != null) return decoded
+                }
             }
         }
         return null
     }
 
-    private fun scaleBitmapSafely(bitmap: Bitmap, maxEdgePx: Int): Bitmap {
-        val w = bitmap.width
-        val h = bitmap.height
+    /**
+     * Ensures the input bitmap is a software-backed [Bitmap.Config.ARGB_8888] image scaled to at
+     * most [maxEdgePx] on its longest edge so hardware/HDR/wide-gamut gallery bitmaps never fail
+     * serialization or exceed the 20 MB inline media limit.
+     */
+    private fun prepareBitmapForGemini(bitmap: Bitmap, maxEdgePx: Int): Bitmap {
+        val softwareBitmap = if (bitmap.config != Bitmap.Config.ARGB_8888) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+        } else {
+            bitmap
+        }
+        val w = softwareBitmap.width
+        val h = softwareBitmap.height
         val maxDim = maxOf(w, h)
-        if (maxDim <= maxEdgePx || maxDim <= 0) return bitmap
+        if (maxDim <= maxEdgePx || maxDim <= 0) return softwareBitmap
         val scale = maxEdgePx.toFloat() / maxDim.toFloat()
         val targetW = (w * scale).toInt().coerceAtLeast(1)
         val targetH = (h * scale).toInt().coerceAtLeast(1)
-        return bitmap.scale(targetW, targetH, true)
+        return softwareBitmap.scale(targetW, targetH, true)
     }
 }

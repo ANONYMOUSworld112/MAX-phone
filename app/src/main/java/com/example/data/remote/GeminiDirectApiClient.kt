@@ -240,8 +240,13 @@ object GeminiDirectApiClient {
 
         val parts = JSONArray()
         if (sourceBitmap != null) {
+            val safeBitmap = if (sourceBitmap.config != Bitmap.Config.ARGB_8888) {
+                sourceBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: sourceBitmap
+            } else {
+                sourceBitmap
+            }
             val baos = ByteArrayOutputStream()
-            sourceBitmap.compress(Bitmap.CompressFormat.JPEG, 90, baos)
+            safeBitmap.compress(Bitmap.CompressFormat.JPEG, 90, baos)
             val base64Image = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
             parts.put(
                 JSONObject().put(
@@ -257,13 +262,13 @@ object GeminiDirectApiClient {
         val imageModelsToTry = buildList {
             add(imageModelName)
             if (DEFAULT_GEMINI_IMAGE_MODEL !in this) add(DEFAULT_GEMINI_IMAGE_MODEL)
-            if ("gemini-3.1-flash-lite-image" !in this) add("gemini-3.1-flash-lite-image")
             if ("gemini-3-pro-image" !in this) add("gemini-3-pro-image")
+            if ("gemini-3.1-flash-lite-image" !in this) add("gemini-3.1-flash-lite-image")
         }
 
         val modalityVariants = listOf(
-            JSONArray().put("TEXT").put("IMAGE"),
-            JSONArray().put("IMAGE")
+            JSONArray().put("IMAGE"),
+            JSONArray().put("TEXT").put("IMAGE")
         )
 
         var lastError: MaxResult.Failure? = null

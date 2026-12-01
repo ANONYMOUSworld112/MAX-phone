@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
@@ -131,6 +132,13 @@ private val imageCreateStarters = listOf(
     "Clean isometric 3D icon of a glowing neural notebook"
 )
 
+private val imageEditStarters = listOf(
+    "Transform the background into a warm golden-hour sunset",
+    "Add cinematic cyberpunk neon blue and magenta rim lighting",
+    "Restyle this photo as a soft hand-painted watercolor illustration",
+    "Enhance studio lighting, crisp colors, and clean soft-focus background"
+)
+
 @Composable
 fun ToolsScreen(
     selectedTab: Int,
@@ -150,6 +158,7 @@ fun ToolsScreen(
     onClearSourceImage: () -> Unit,
     onUseGeneratedAsEditSource: () -> Unit,
     onRunImageStudio: () -> Unit,
+    onSaveGeneratedImage: () -> Unit = {},
     onAddShopping: (name: String, qty: String, category: String) -> Unit,
     onToggleShoppingBought: (String) -> Unit,
     onDeleteShopping: (String) -> Unit,
@@ -322,7 +331,8 @@ fun ToolsScreen(
                     onPickImage = onPickImageForEdit,
                     onClearSourceImage = onClearSourceImage,
                     onUseGeneratedAsEditSource = onUseGeneratedAsEditSource,
-                    onRun = onRunImageStudio
+                    onRun = onRunImageStudio,
+                    onSaveGeneratedImage = onSaveGeneratedImage
                 )
                 2 -> ShoppingSubTab(
                     items = shoppingItems,
@@ -677,7 +687,8 @@ private fun ImageStudioSubTab(
     onPickImage: () -> Unit,
     onClearSourceImage: () -> Unit,
     onUseGeneratedAsEditSource: () -> Unit,
-    onRun: () -> Unit
+    onRun: () -> Unit,
+    onSaveGeneratedImage: () -> Unit
 ) {
     val listState = rememberLazyListState()
     val startersRowState = rememberLazyListState()
@@ -767,7 +778,7 @@ private fun ImageStudioSubTab(
                     if (state.mode == "EDIT") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
@@ -777,6 +788,16 @@ private fun ImageStudioSubTab(
                                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(if (state.sourceBitmap == null) "Pick Photo" else "Change Photo")
+                            }
+                            if (state.sourceBitmap == null && state.generatedBitmap != null) {
+                                OutlinedButton(
+                                    onClick = onUseGeneratedAsEditSource,
+                                    modifier = Modifier.testTag("studio_use_last_image_button")
+                                ) {
+                                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Use Last Image")
+                                }
                             }
                             if (state.sourceBitmap != null) {
                                 TextButton(onClick = onClearSourceImage) { Text("Clear") }
@@ -806,7 +827,7 @@ private fun ImageStudioSubTab(
                                 ) {
                                     Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
-                                        "Pick a photo using Android Photo Picker (no storage permission needed), then describe your edit.",
+                                        "Pick a photo using Android Photo Picker (no storage permission needed), or create an image first and edit it directly.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -828,23 +849,22 @@ private fun ImageStudioSubTab(
                         shape = RoundedCornerShape(16.dp)
                     )
 
-                    if (state.mode == "CREATE") {
-                        LazyRow(
-                            state = startersRowState,
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            itemsIndexed(
-                                items = imageCreateStarters,
-                                key = { idx, _ -> "studio_starter_$idx" },
-                                contentType = { _, _ -> "studio_starter_chip" }
-                            ) { idx, starter ->
-                                AssistChip(
-                                    onClick = { onUpdatePrompt(starter) },
-                                    label = { Text(starter.take(36) + "...", maxLines = 1) },
-                                    modifier = Modifier.testTag("studio_starter_$idx")
-                                )
-                            }
+                    val activeStarters = if (state.mode == "EDIT") imageEditStarters else imageCreateStarters
+                    LazyRow(
+                        state = startersRowState,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(
+                            items = activeStarters,
+                            key = { idx, _ -> "studio_starter_${state.mode}_$idx" },
+                            contentType = { _, _ -> "studio_starter_chip" }
+                        ) { idx, starter ->
+                            AssistChip(
+                                onClick = { onUpdatePrompt(starter) },
+                                label = { Text(starter.take(36) + "...", maxLines = 1) },
+                                modifier = Modifier.testTag("studio_starter_$idx")
+                            )
                         }
                     }
 
@@ -929,14 +949,30 @@ private fun ImageStudioSubTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Generated Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            OutlinedButton(
-                                onClick = onUseGeneratedAsEditSource,
-                                modifier = Modifier.testTag("studio_edit_result_button")
-                            ) {
-                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Edit This Result")
+                            Text(
+                                text = if (state.mode == "EDIT") "Edited Result" else "Generated Result",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = onSaveGeneratedImage,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("studio_save_result_button")
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "Save image to Photos", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Save")
+                                }
+                                OutlinedButton(
+                                    onClick = onUseGeneratedAsEditSource,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("studio_edit_result_button")
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit this result", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Edit")
+                                }
                             }
                         }
 

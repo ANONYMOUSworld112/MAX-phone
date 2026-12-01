@@ -733,7 +733,7 @@ private fun TasksTimelineLazyList(
 
     LazyColumn(
         state = timelineListState,
-        modifier = modifier,
+        modifier = modifier.testTag("tasks_timeline_list"),
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -846,7 +846,7 @@ private fun TasksStandardLazyList(
 
     LazyColumn(
         state = tasksListState,
-        modifier = modifier,
+        modifier = modifier.testTag("tasks_list"),
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -955,7 +955,9 @@ private fun ColumnScope.RemindersTabSection(
 
     LazyColumn(
         state = remindersListState,
-        modifier = Modifier.weight(1f),
+        modifier = Modifier
+            .weight(1f)
+            .testTag("reminders_list"),
         contentPadding = PaddingValues(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

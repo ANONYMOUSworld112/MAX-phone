@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,6 +9,9 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.Trace
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
@@ -74,6 +78,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,6 +87,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -134,7 +141,7 @@ private val primaryDestinations = listOf(
     NavDest(ROUTE_TOOLS, "Tools", Icons.Rounded.Build)
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MaxApp(viewModel: MaxViewModel) {
     val context = LocalContext.current
@@ -158,23 +165,28 @@ fun MaxApp(viewModel: MaxViewModel) {
     LaunchedEffect(Unit) {
         delay(1_200L)
         withContext(Dispatchers.IO) {
-            val appContext = context.applicationContext
-            runCatching { MaxDatabase.getInstance(appContext).openHelper.readableDatabase }
-            runCatching { ReminderScheduler.ensureNotificationChannels(appContext) }
-            runCatching { GoogleAuthHelper.ensureAuthInitialized(appContext) }
-            val credentialManager = runCatching { credentialManagerHolder.value }.getOrNull()
-            if (!viewModel.authState.value.isSignedIn && credentialManager != null) {
-                GoogleAuthHelper.attemptAutoSignIn(
-                    context = context,
-                    credentialManager = credentialManager,
-                    scope = scope,
-                    onAuthSuccess = {
-                        viewModel.onAuthStateChanged(triggerSync = true)
-                    },
-                    onUnauthenticated = { viewModel.refreshCapabilities() }
-                )
-            } else {
-                viewModel.refreshCapabilities()
+            Trace.beginSection("MaxApp.backgroundWarmupIO")
+            try {
+                val appContext = context.applicationContext
+                runCatching { MaxDatabase.getInstance(appContext).openHelper.readableDatabase }
+                runCatching { ReminderScheduler.ensureNotificationChannels(appContext) }
+                runCatching { GoogleAuthHelper.ensureAuthInitialized(appContext) }
+                val credentialManager = runCatching { credentialManagerHolder.value }.getOrNull()
+                if (!viewModel.authState.value.isSignedIn && credentialManager != null) {
+                    GoogleAuthHelper.attemptAutoSignIn(
+                        context = context,
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onAuthSuccess = {
+                            viewModel.onAuthStateChanged(triggerSync = true)
+                        },
+                        onUnauthenticated = { viewModel.refreshCapabilities() }
+                    )
+                } else {
+                    viewModel.refreshCapabilities()
+                }
+            } finally {
+                Trace.endSection()
             }
         }
     }
@@ -258,6 +270,11 @@ fun MaxApp(viewModel: MaxViewModel) {
     }
 
     MaxTheme(preference = preferences.themePreference) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { testTagsAsResourceId = true }
+        ) {
         ReportDrawn()
         if (!preferences.onboardingComplete) {
             OnboardingScreen(
@@ -275,7 +292,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                     viewModel.completeOnboarding(aiConsent)
                 }
             )
-            return@MaxTheme
+            return@Box
         }
 
         val executionStatus by viewModel.executionStatus.collectAsStateWithLifecycle()
@@ -341,7 +358,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                 onSetLiveHandsFreeBargeIn = viewModel::setLiveHandsFreeBargeIn,
                 onSaveUserProfile = viewModel::saveUserProfile
             )
-            return@MaxTheme
+            return@Box
         }
 
         val navController = rememberNavController()
@@ -827,13 +844,31 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     onSetImageMode = viewModel::setImageStudioMode,
                                     onUpdateImagePrompt = viewModel::updateImageStudioPrompt,
                                     onPickImageForEdit = {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
+                                        runCatching {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }.onFailure {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Photo Picker unavailable on this device. Try creating an image first, then tap Edit This Result.")
+                                            }
+                                        }
                                     },
                                     onClearSourceImage = { viewModel.setImageStudioSourceBitmap(null) },
                                     onUseGeneratedAsEditSource = viewModel::useGeneratedImageAsEditSource,
                                     onRunImageStudio = viewModel::runImageStudioAction,
+                                    onSaveGeneratedImage = {
+                                        val bmp = imageStudioState.generatedBitmap
+                                        if (bmp != null) {
+                                            scope.launch {
+                                                val saved = saveBitmapToGallery(context, bmp)
+                                                snackbarHostState.showSnackbar(
+                                                    if (saved) "Saved image to Pictures / MAX Studio."
+                                                    else "Could not save image to Photos."
+                                                )
+                                            }
+                                        }
+                                    },
                                     onAddShopping = viewModel::addShoppingManual,
                                     onToggleShoppingBought = viewModel::toggleShoppingBought,
                                     onDeleteShopping = viewModel::deleteShoppingItem,
@@ -978,6 +1013,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                 }
             )
         }
+        }
     }
 }
 
@@ -1014,17 +1050,75 @@ private fun shareJsonExport(context: Context, json: String) {
 }
 
 private suspend fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+    val maxEdgePx = 1536
     runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val rawBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = true
+                val srcW = info.size.width
+                val srcH = info.size.height
+                val largest = maxOf(srcW, srcH)
+                if (largest > maxEdgePx && srcW > 0 && srcH > 0) {
+                    val scale = maxEdgePx.toFloat() / largest.toFloat()
+                    val targetW = (srcW * scale).toInt().coerceAtLeast(1)
+                    val targetH = (srcH * scale).toInt().coerceAtLeast(1)
+                    decoder.setTargetSize(targetW, targetH)
+                }
             }
         } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)
+                BitmapFactory.decodeStream(stream, null, bounds)
             }
+            var sampleSize = 1
+            val largest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (largest / sampleSize > maxEdgePx) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } ?: return@runCatching null
+
+        // Normalize HDR / wide-gamut (RGBA_F16) or hardware bitmaps to software ARGB_8888
+        if (rawBitmap.config != Bitmap.Config.ARGB_8888) {
+            rawBitmap.copy(Bitmap.Config.ARGB_8888, true) ?: rawBitmap
+        } else {
+            rawBitmap
         }
     }.getOrNull()
+}
+
+private suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val resolver = context.contentResolver
+        val filename = "MAX_Studio_${System.currentTimeMillis()}.png"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/MAX Studio")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return@runCatching false
+        val wrote = resolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        } ?: false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+        }
+        if (!wrote) {
+            resolver.delete(uri, null, null)
+        }
+        wrote
+    }.getOrDefault(false)
 }
