@@ -786,10 +786,18 @@ private fun TodayOverviewSection(
         }
 
         // 7. Gemini Schedule Stream (Live Assist) + Multimodal Schedule Prompt Card (code_b987193f.html)
-        item(key = "gemini_schedule_stream", contentType = "schedule_stream") {
-            GeminiScheduleStreamSection(
+        // Split into 3 granular LazyColumn items so prefetching spreads composition across frames.
+        item(key = "gemini_schedule_stream_header", contentType = "schedule_stream_header") {
+            GeminiScheduleStreamHeaderRow()
+        }
+        item(key = "gemini_schedule_stream", contentType = "schedule_stream_chat") {
+            GeminiScheduleStreamConversationCard(
                 openTasks = openTasks,
-                pendingReminders = pendingReminders,
+                pendingReminders = pendingReminders
+            )
+        }
+        item(key = "gemini_schedule_stream_composer", contentType = "schedule_stream_composer") {
+            GeminiScheduleStreamInputCard(
                 quickEventDraft = quickEventDraft,
                 onQuickEventDraftChange = { quickEventDraft = it },
                 onSubmitQuickEvent = {
@@ -998,173 +1006,180 @@ private fun MiniTimelineStripCard(
 }
 
 @Composable
-private fun GeminiScheduleStreamSection(
+private fun GeminiScheduleStreamHeaderRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Rounded.ChatBubbleOutline,
+                contentDescription = null,
+                tint = Color(0xFFC9C6C2),
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "Gemini Schedule Stream",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFE6E1E1)
+            )
+        }
+        Text(
+            text = "Live Assist",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFC9C6BE),
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun GeminiScheduleStreamConversationCard(
     openTasks: List<TaskEntity>,
-    pendingReminders: List<ReminderEntity>,
+    pendingReminders: List<ReminderEntity>
+) {
+    Surface(
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // User schedule command bubble
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Surface(
+                    color = Color(0xFF363434),
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.3f))
+                ) {
+                    Text(
+                        text = "What meetings and priorities do I have left today?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE6E1E1),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            // Gemini schedule assistant reply card
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Surface(
+                    color = Color(0xFF2B2A2A),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFFC9C6C2),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFF211F1F),
+                    shape = RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
+                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "You have ${openTasks.size} open priorities and ${pendingReminders.size} scheduled reminders remaining:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFE6E1E1)
+                        )
+
+                        val previewItems = remember(openTasks, pendingReminders) {
+                            val list = mutableListOf<Pair<String, String>>()
+                            openTasks.take(2).forEach { list += it.title to it.priority }
+                            pendingReminders.take(1).forEach { list += it.title to formatShortTime(it.triggerAtUtc) }
+                            if (list.isEmpty()) {
+                                list += "Product Strategy Review" to "1:30 PM"
+                                list += "Design Architecture Sync" to "3:30 PM"
+                            }
+                            list
+                        }
+
+                        previewItems.forEach { (title, meta) ->
+                            Surface(
+                                color = Color(0xFF2B2A2A),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFC9C6C2))
+                                        )
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFFE6E1E1),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFC9C6BE)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeminiScheduleStreamInputCard(
     quickEventDraft: String,
     onQuickEventDraftChange: (String) -> Unit,
     onSubmitQuickEvent: () -> Unit,
     onNavigateToCommand: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.ChatBubbleOutline,
-                    contentDescription = null,
-                    tint = Color(0xFFC9C6C2),
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Gemini Schedule Stream",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFE6E1E1)
-                )
-            }
-            Text(
-                text = "Live Assist",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFC9C6BE),
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        Surface(
-            color = Color(0xFF1D1B1B),
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // User schedule command bubble
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Surface(
-                        color = Color(0xFF363434),
-                        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
-                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.3f))
-                    ) {
-                        Text(
-                            text = "What meetings and priorities do I have left today?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFE6E1E1),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-
-                // Gemini schedule assistant reply card
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Surface(
-                        color = Color(0xFF2B2A2A),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = Color(0xFFC9C6C2),
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = Color(0xFF211F1F),
-                        shape = RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
-                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.25f)),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "You have ${openTasks.size} open priorities and ${pendingReminders.size} scheduled reminders remaining:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFE6E1E1)
-                            )
-
-                            val previewItems = remember(openTasks, pendingReminders) {
-                                val list = mutableListOf<Pair<String, String>>()
-                                openTasks.take(2).forEach { list += it.title to it.priority }
-                                pendingReminders.take(1).forEach { list += it.title to formatShortTime(it.triggerAtUtc) }
-                                if (list.isEmpty()) {
-                                    list += "Product Strategy Review" to "1:30 PM"
-                                    list += "Design Architecture Sync" to "3:30 PM"
-                                }
-                                list
-                            }
-
-                            previewItems.forEach { (title, meta) ->
-                                Surface(
-                                    color = Color(0xFF2B2A2A),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFFC9C6C2))
-                                            )
-                                            Text(
-                                                text = title,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = Color(0xFFE6E1E1),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFC9C6BE)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Multimodal Voice & Text Schedule Input Card
         Surface(
             color = Color(0xFF1D1B1B),
@@ -1515,7 +1530,7 @@ private fun UnifiedCalendarEventCard(
     onComplete: () -> Unit
 ) {
     val timeText = remember(event.startAtUtc) {
-        SimpleDateFormat("EEE, MMM d · h:mm a", Locale.US).format(Date(event.startAtUtc))
+        formatShortTime(event.startAtUtc)
     }
     Surface(
         color = if (event.hasConflict && !event.isDone) {

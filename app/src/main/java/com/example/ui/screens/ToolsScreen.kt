@@ -98,6 +98,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,7 @@ fun ToolsScreen(
     onClearWebSearch: () -> Unit,
     onSetImageMode: (String) -> Unit,
     onUpdateImagePrompt: (String) -> Unit,
+    onUpdateImageCanvasPreset: (String) -> Unit = {},
     onPickImageForEdit: () -> Unit,
     onClearSourceImage: () -> Unit,
     onUseGeneratedAsEditSource: () -> Unit,
@@ -361,6 +363,7 @@ fun ToolsScreen(
                     onOpenSettings = onOpenSettings,
                     onSetMode = onSetImageMode,
                     onUpdatePrompt = onUpdateImagePrompt,
+                    onUpdateCanvasPreset = onUpdateImageCanvasPreset,
                     onPickImage = onPickImageForEdit,
                     onClearSourceImage = onClearSourceImage,
                     onUseGeneratedAsEditSource = onUseGeneratedAsEditSource,
@@ -741,6 +744,7 @@ private fun ImageStudioSubTab(
     onOpenSettings: () -> Unit,
     onSetMode: (String) -> Unit,
     onUpdatePrompt: (String) -> Unit,
+    onUpdateCanvasPreset: (String) -> Unit = {},
     onPickImage: () -> Unit,
     onClearSourceImage: () -> Unit,
     onUseGeneratedAsEditSource: () -> Unit,
@@ -750,11 +754,16 @@ private fun ImageStudioSubTab(
     val listState = rememberLazyListState()
     val startersRowState = rememberLazyListState()
     val smoothFling = rememberSmoothFlingBehavior()
-    var selectedCanvasPreset by rememberSaveable { mutableIntStateOf(0) }
     var surpriseIndex by rememberSaveable { mutableIntStateOf(0) }
     var holdOriginalPreview by remember { mutableStateOf(false) }
 
     val activeStarters = if (state.mode == "EDIT") imageEditStarters else imageCreateStarters
+
+    LaunchedEffect(state.isGenerating, state.generatedBitmap, state.errorMessage) {
+        if (state.isGenerating || state.generatedBitmap != null || state.errorMessage != null) {
+            runCatching { listState.animateScrollToItem(2) }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -1098,8 +1107,11 @@ private fun ImageStudioSubTab(
                         }
 
                         if (state.sourceBitmap != null) {
+                            val sourceImageBitmap = remember(state.sourceBitmap) {
+                                state.sourceBitmap.asImageBitmap()
+                            }
                             Image(
-                                bitmap = state.sourceBitmap.asImageBitmap(),
+                                bitmap = sourceImageBitmap,
                                 contentDescription = "Selected source photo to edit",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -1185,9 +1197,9 @@ private fun ImageStudioSubTab(
                         ) {
                             val presets = listOf("Square (1:1)", "Portrait (9:16)", "Landscape (16:9)", "HD Quality (4K Ultra)")
                             itemsIndexed(presets) { idx, label ->
-                                val selected = selectedCanvasPreset == idx
+                                val selected = state.canvasPreset == label || (idx == 0 && state.canvasPreset.isBlank())
                                 Surface(
-                                    onClick = { selectedCanvasPreset = idx },
+                                    onClick = { onUpdateCanvasPreset(label) },
                                     color = if (selected) Color(0xFFC9C6C2) else Color(0xFF0F0E0E),
                                     shape = RoundedCornerShape(999.dp),
                                     border = BorderStroke(1.dp, if (selected) Color(0xFFC9C6C2) else Color(0xFF484740).copy(alpha = 0.4f))
@@ -1228,7 +1240,7 @@ private fun ImageStudioSubTab(
                     // Primary Metallic Capsule Generate CTA
                     Button(
                         onClick = onRun,
-                        enabled = !state.isGenerating && state.prompt.isNotBlank() && (state.mode == "CREATE" || state.sourceBitmap != null),
+                        enabled = !state.isGenerating && (state.mode == "CREATE" || state.sourceBitmap != null || state.generatedBitmap != null),
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFC9C6C2),
@@ -1377,8 +1389,11 @@ private fun ImageStudioSubTab(
                                 } else {
                                     state.generatedBitmap
                                 }
+                                val displayImageBitmap = remember(displayBitmap) {
+                                    displayBitmap.asImageBitmap()
+                                }
                                 Image(
-                                    bitmap = displayBitmap.asImageBitmap(),
+                                    bitmap = displayImageBitmap,
                                     contentDescription = "AI generated image result",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -1570,7 +1585,11 @@ private fun ImageStudioSubTab(
                             }
                         }
                     }
+                }
+            }
 
+            item(key = "studio_result_specs", contentType = "studio_result_specs_card") {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     // 5-Button Tactile Action Bar: Re-roll | Edit Magic | Refine | Export | Share (code_12f85d52.html)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1596,6 +1615,7 @@ private fun ImageStudioSubTab(
                             highlighted = false,
                             onClick = {
                                 onUpdatePrompt("${state.prompt.trim()}, anamorphic lens flare, enhanced atmospheric depth")
+                                onRun()
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -1617,6 +1637,234 @@ private fun ImageStudioSubTab(
 
                     // Synthesis Specs Card (code_12f85d52.html)
                     SynthesisSpecsCard(prompt = state.prompt)
+
+                    // Suggested Refinements (code_12f85d52.html & code_7448493e.html)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    tint = Color(0xFFC9C6C2),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Suggested Refinements",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color(0xFFE6E1E1),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = "Tap to apply",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFC9C6BE)
+                            )
+                        }
+
+                        val refinements = listOf(
+                            Triple("Golden Hour Wet Mist", "Warm dusk light filter", "Apply Golden Hour Wet Mist warm dusk light filter and atmospheric reflections"),
+                            Triple("Anamorphic 35mm", "Cinematic wide lens flare", "Make this image cinematic with anamorphic 35mm lens flare and moody teal-and-gold color grade"),
+                            Triple("Modern Executive Office", "Obsidian architectural backdrop", "Change background to modern dark-luxe architectural office with soft ambient lighting")
+                        )
+                        LazyRow(
+                            flingBehavior = smoothFling,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            itemsIndexed(refinements) { idx, (title, subtitle, instruction) ->
+                                Surface(
+                                    onClick = {
+                                        onUseGeneratedAsEditSource()
+                                        onUpdatePrompt(instruction)
+                                        onRun()
+                                    },
+                                    color = Color(0xFF1D1B1B),
+                                    shape = RoundedCornerShape(18.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
+                                    modifier = Modifier.testTag("studio_refinement_$idx")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            color = Color(0xFF2B2A2A),
+                                            shape = CircleShape,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFC9C6C2),
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
+                                        Column {
+                                            Text(
+                                                text = title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = Color(0xFFE6E1E1),
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFC9C6BE)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Image Generation Studio Presets / History (code_be0e971a.html)
+        item(key = "studio_concept_gallery", contentType = "studio_concept_gallery_card") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            tint = Color(0xFFC9C6C2),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Image Generation Presets",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color(0xFFE6E1E1),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Tap to synthesize",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFC9C6BE)
+                    )
+                }
+
+                val studioConcepts = listOf(
+                    Triple(
+                        "Obsidian Watch Concept",
+                        "4K Ultra · Luxury chronograph on dark slate with brushed rose-gold bezel",
+                        "Luxury obsidian black chronograph watch with brushed soft gold bezel on a dark slate table, macro studio lighting, 4K Ultra photorealistic"
+                    ),
+                    Triple(
+                        "Kyoto Garden at Dusk",
+                        "HD Quality · Zen courtyard with warm lantern reflections on dark water",
+                        "Zen Kyoto garden at twilight with warm glowing stone lanterns and serene reflections on dark water, cinematic atmosphere"
+                    ),
+                    Triple(
+                        "Abstract Gold Waves",
+                        "4K Ultra · Liquid metallic champagne and obsidian silk ribbons in motion",
+                        "Abstract 3D liquid gold and obsidian black metallic waves flowing in dark studio lighting, specular highlights, 4K wallpaper"
+                    )
+                )
+
+                studioConcepts.forEachIndexed { idx, (title, subtitle, conceptPrompt) ->
+                    Surface(
+                        onClick = {
+                            onSetMode("CREATE")
+                            onUpdatePrompt(conceptPrompt)
+                            onRun()
+                        },
+                        color = Color(0xFF1D1B1B),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_preset_card_$idx")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    color = Color(0xFF2B2A2A),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.4f)),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = Color(0xFFC9C6C2),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color(0xFFE6E1E1),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFC9C6BE),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                color = Color(0xFF2B2A2A),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, Color(0xFF484740).copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = "Synthesize $title",
+                                        tint = Color(0xFFE6E1E1),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Generate",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFE6E1E1),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

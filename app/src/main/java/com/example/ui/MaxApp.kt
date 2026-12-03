@@ -431,7 +431,12 @@ fun MaxApp(viewModel: MaxViewModel) {
                         primaryDestinations.forEach { dest ->
                             NavigationRailItem(
                                 selected = currentRoute == dest.route,
-                                onClick = { navigateToTab(dest.route) },
+                                onClick = {
+                                    if (dest.route == ROUTE_TOOLS) {
+                                        viewModel.selectToolsTab(1)
+                                    }
+                                    navigateToTab(dest.route)
+                                },
                                 icon = {
                                     if (dest.route == ROUTE_TASKS && openTaskBadgeCount > 0) {
                                         BadgedBox(
@@ -653,7 +658,12 @@ fun MaxApp(viewModel: MaxViewModel) {
                                         val isSelected = currentRoute == dest.route
                                         NavigationBarItem(
                                             selected = isSelected,
-                                            onClick = { navigateToTab(dest.route) },
+                                            onClick = {
+                                                if (dest.route == ROUTE_TOOLS) {
+                                                    viewModel.selectToolsTab(1)
+                                                }
+                                                navigateToTab(dest.route)
+                                            },
                                             icon = {
                                                 if (dest.route == ROUTE_TASKS && openTaskBadgeCount > 0) {
                                                     BadgedBox(
@@ -985,6 +995,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     onClearWebSearch = viewModel::clearWebSearch,
                                     onSetImageMode = viewModel::setImageStudioMode,
                                     onUpdateImagePrompt = viewModel::updateImageStudioPrompt,
+                                    onUpdateImageCanvasPreset = viewModel::updateImageStudioCanvasPreset,
                                     onPickImageForEdit = {
                                         runCatching {
                                             photoPickerLauncher.launch(

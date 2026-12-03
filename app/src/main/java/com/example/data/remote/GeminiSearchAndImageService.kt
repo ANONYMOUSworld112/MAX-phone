@@ -288,9 +288,26 @@ class GeminiSearchAndImageService {
             }
         }
 
-        return generateWithFirebaseImageModels { model ->
+        val firebaseRes = generateWithFirebaseImageModels { model ->
             model.generateContent(fullPrompt)
         }
+        if (firebaseRes is MaxResult.Failure && apiConfig.apiKey.isNotBlank()) {
+            return try {
+                withTimeout(60_000L) {
+                    GeminiDirectApiClient.generateImage(
+                        config = apiConfig.copy(useCustomApiKey = true),
+                        prompt = fullPrompt,
+                        sourceBitmap = null,
+                        imageModelName = IMAGE_MODEL_PRIMARY
+                    )
+                }
+            } catch (ce: CancellationException) {
+                if (ce is TimeoutCancellationException) firebaseRes else throw ce
+            } catch (_: Exception) {
+                firebaseRes
+            }
+        }
+        return firebaseRes
     }
 
     suspend fun editImage(
@@ -329,9 +346,26 @@ class GeminiSearchAndImageService {
             image(normalizedBitmap)
             text("Edit the provided image according to this instruction and return the edited image: $cleanInstruction")
         }
-        return generateWithFirebaseImageModels { model ->
+        val firebaseRes = generateWithFirebaseImageModels { model ->
             model.generateContent(promptContent)
         }
+        if (firebaseRes is MaxResult.Failure && apiConfig.apiKey.isNotBlank()) {
+            return try {
+                withTimeout(60_000L) {
+                    GeminiDirectApiClient.generateImage(
+                        config = apiConfig.copy(useCustomApiKey = true),
+                        prompt = "Edit the provided image according to this instruction and return the edited image: $cleanInstruction",
+                        sourceBitmap = normalizedBitmap,
+                        imageModelName = IMAGE_MODEL_PRIMARY
+                    )
+                }
+            } catch (ce: CancellationException) {
+                if (ce is TimeoutCancellationException) firebaseRes else throw ce
+            } catch (_: Exception) {
+                firebaseRes
+            }
+        }
+        return firebaseRes
     }
 
     private suspend fun generateWithFirebaseImageModels(
@@ -365,12 +399,8 @@ class GeminiSearchAndImageService {
                     MaxErrors.aiOfflineOrFailed("Image processing timed out after 60 seconds. Please try again.")
                 )
             } catch (e: QuotaExceededException) {
-                Log.e(SEARCH_IMAGE_TAG, "$label quota exceeded", e)
-                return@withContext MaxResult.Failure(
-                    MaxErrors.aiOfflineOrFailed(
-                        "Image generation quota exceeded. Please try again shortly or verify your Firebase Blaze plan quota."
-                    )
-                )
+                Log.w(SEARCH_IMAGE_TAG, "$label quota exceeded; trying next candidate model", e)
+                lastErrorMsg = "Image generation quota exceeded. Please try again shortly or add a Personal Gemini API Key in Settings."
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {

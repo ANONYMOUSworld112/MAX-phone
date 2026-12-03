@@ -91,6 +91,7 @@ import com.example.data.remote.GeminiLiveConnectionState
 import com.example.data.remote.GeminiLiveUiState
 import com.example.data.remote.LiveSpeaker
 import com.example.data.remote.LiveTranscriptItem
+import com.example.data.repository.formatTimeOnly
 import com.example.platform.SpeechState
 import com.example.ui.ActivityMonitorState
 import com.example.ui.AuthUiState
@@ -1169,7 +1170,7 @@ private fun SharedChatTurnBubble(
     val isSystem = turn.speaker.equals("SYSTEM", ignoreCase = true)
     val isVoiceSource = turn.source.equals("live", ignoreCase = true)
     val timeLabel = remember(turn.createdAtUtc) {
-        SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(turn.createdAtUtc))
+        formatTimeOnly(turn.createdAtUtc)
     }
 
     if (isSystem) {

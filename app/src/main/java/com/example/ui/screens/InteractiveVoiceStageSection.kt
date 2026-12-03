@@ -65,13 +65,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +98,22 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val liveVoices = listOf("AOEDE", "KORE", "FENRIR", "PUCK")
+private val OrbRingRatios = floatArrayOf(0.96f, 0.81f, 0.66f)
+private val OrbRingAlphas = floatArrayOf(0.18f, 0.28f, 0.42f)
+private val EqualizerBaseHeightsDp = floatArrayOf(14f, 26f, 36f, 22f, 12f)
+private val MetallicRingColors = listOf(Color(0xFF2B2A2A), Color(0xFF141313))
+private val IdleCoreGradientColors = listOf(Color(0xFF2B2A2A), Color(0xFF1D1B1B), Color(0xFF0F0E0E))
+private val ActiveCoreGradientColors = listOf(Color(0xFF363434), Color(0xFF1D1B1B), Color(0xFF0F0E0E))
+private val IdleBacklightColors = listOf(
+    Color(0xFFC9C6C2).copy(alpha = 0.14f),
+    Color(0xFF93908D).copy(alpha = 0.08f),
+    Color.Transparent
+)
+private val ActiveBacklightColors = listOf(
+    Color(0xFFC9C6C2).copy(alpha = 0.24f),
+    Color(0xFF93908D).copy(alpha = 0.08f),
+    Color.Transparent
+)
 
 @Composable
 internal fun InteractiveVoiceAssistantStage(
@@ -192,11 +208,7 @@ internal fun InteractiveVoiceAssistantStage(
                 // 1. Soft radial obsidian-stone backlight glow
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFC9C6C2).copy(alpha = if (effectiveState == TalkButtonState.IDLE) 0.14f else 0.24f),
-                            Color(0xFF93908D).copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
+                        colors = if (effectiveState == TalkButtonState.IDLE) IdleBacklightColors else ActiveBacklightColors,
                         center = center,
                         radius = maxR * 1.15f
                     ),
@@ -205,18 +217,17 @@ internal fun InteractiveVoiceAssistantStage(
                 )
 
                 // 2. Three concentric sound rings matching code_06c1640a.html (280/236/192 proportions)
-                val ringRadii = floatArrayOf(maxR * 0.96f, maxR * 0.81f, maxR * 0.66f)
-                val ringAlphas = floatArrayOf(0.18f, 0.28f, 0.42f)
-                for (i in ringRadii.indices) {
+                val sonarStepPx = 10.dp.toPx() * anim.listeningSonarAlpha
+                for (i in OrbRingRatios.indices) {
                     val dynamicOffset = if (anim.listeningSonarAlpha > 0.01f) {
                         val t = (anim.radarProgress + i * 0.33f) % 1f
-                        t * 10.dp.toPx() * anim.listeningSonarAlpha
+                        t * sonarStepPx
                     } else {
                         0f
                     }
                     drawCircle(
-                        color = Color(0xFF484740).copy(alpha = ringAlphas[i]),
-                        radius = ringRadii[i] + dynamicOffset,
+                        color = Color(0xFF484740).copy(alpha = OrbRingAlphas[i]),
+                        radius = maxR * OrbRingRatios[i] + dynamicOffset,
                         center = center,
                         style = Stroke(width = (1.1f + i * 0.25f).dp.toPx())
                     )
@@ -249,7 +260,7 @@ internal fun InteractiveVoiceAssistantStage(
                 // 4. Outer metallic ring container (#211F1F -> #141313)
                 drawCircle(
                     brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFF2B2A2A), Color(0xFF141313)),
+                        colors = MetallicRingColors,
                         start = Offset(center.x - baseR, center.y - baseR),
                         end = Offset(center.x + baseR, center.y + baseR)
                     ),
@@ -266,11 +277,7 @@ internal fun InteractiveVoiceAssistantStage(
                 // 5. Inner recessed orb core (#2B2A2A -> #1D1B1B)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            if (isListeningVisual) Color(0xFF363434) else Color(0xFF2B2A2A),
-                            Color(0xFF1D1B1B),
-                            Color(0xFF0F0E0E)
-                        ),
+                        colors = if (isListeningVisual) ActiveCoreGradientColors else IdleCoreGradientColors,
                         center = Offset(center.x - baseR * 0.2f, center.y - baseR * 0.2f),
                         radius = baseR * 0.95f
                     ),
@@ -289,19 +296,20 @@ internal fun InteractiveVoiceAssistantStage(
                     val barCount = 5
                     val spacing = 10.dp.toPx()
                     val startX = center.x - ((barCount - 1) * spacing) / 2f
-                    val baseHeights = floatArrayOf(14f, 26f, 36f, 22f, 12f)
+                    val verticalOffsetPx = 6.dp.toPx()
+                    val barStrokePx = 4.5.dp.toPx()
                     for (b in 0 until barCount) {
                         val wave = if (anim.wavePhase != 0f) {
                             0.75f + 0.45f * ((sin(anim.wavePhase * 2.6f + b * 0.95f) + 1f) / 2f)
                         } else {
                             1f
                         }
-                        val h = (baseHeights[b].dp.toPx() * wave)
+                        val h = (EqualizerBaseHeightsDp[b].dp.toPx() * wave)
                         drawLine(
                             color = if (b == 2) Color(0xFFE6E1E1) else Color(0xFFC9C6C2).copy(alpha = 0.85f),
-                            start = Offset(startX + b * spacing, center.y - h / 2f - 6.dp.toPx()),
-                            end = Offset(startX + b * spacing, center.y + h / 2f - 6.dp.toPx()),
-                            strokeWidth = 4.5.dp.toPx(),
+                            start = Offset(startX + b * spacing, center.y - h / 2f - verticalOffsetPx),
+                            end = Offset(startX + b * spacing, center.y + h / 2f - verticalOffsetPx),
+                            strokeWidth = barStrokePx,
                             cap = StrokeCap.Round
                         )
                     }
@@ -327,7 +335,11 @@ internal fun InteractiveVoiceAssistantStage(
                 interactionSource = orbInteraction,
                 modifier = Modifier
                     .size(124.dp)
-                    .scale(anim.stateScale * anim.pressScale)
+                    .graphicsLayer {
+                        val s = anim.stateScale * anim.pressScale
+                        scaleX = s
+                        scaleY = s
+                    }
                     .testTag("voice_orb_button"),
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
@@ -697,7 +709,11 @@ internal fun GeminiLiveControlDock(
                         ),
                         modifier = Modifier
                             .height(50.dp)
-                            .scale(dockAnim.stateScale * dockAnim.pressScale)
+                            .graphicsLayer {
+                                val s = dockAnim.stateScale * dockAnim.pressScale
+                                scaleX = s
+                                scaleY = s
+                            }
                             .testTag("go_live_button"),
                         shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)

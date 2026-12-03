@@ -305,10 +305,10 @@ object GeminiDirectApiClient {
                     is MaxResult.Failure -> {
                         lastError = res
                         val msg = res.error.userMessage.lowercase()
-                        if (msg.contains("invalid gemini api key") || msg.contains("unauthorized") || msg.contains("429")) {
+                        if (msg.contains("invalid gemini api key") || msg.contains("unauthorized")) {
                             return@withContext res
                         }
-                        if (msg.contains("not found")) {
+                        if (msg.contains("not found") || msg.contains("429")) {
                             // Skip second modality variant and try next supported model
                             break
                         }

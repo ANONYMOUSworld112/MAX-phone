@@ -16,7 +16,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.example.data.remote.GeminiLiveConnectionState
 import com.example.data.remote.GeminiLiveUiState
@@ -158,13 +160,18 @@ fun rememberTalkButtonAnimationController(
         TalkButtonState.PROCESSING -> 0.97f
     }
 
+    var hasLeftIdle by remember { mutableStateOf(state != TalkButtonState.IDLE || isPaused) }
+    if (state != TalkButtonState.IDLE || isPaused) {
+        hasLeftIdle = true
+    }
+
     val coreColor: Color
     val accentColor: Color
     val stateScale: Float
     val listeningSonarAlpha: Float
     val processingOrbitAlpha: Float
 
-    if (animateContinuous) {
+    if (animateContinuous && hasLeftIdle) {
         val colorSpec = tween<Color>(durationMillis = 320, easing = FastOutSlowInEasing)
         val floatSpec = tween<Float>(durationMillis = 280, easing = FastOutSlowInEasing)
         coreColor = animateColorAsState(targetCore, colorSpec, label = "talkCoreColor").value

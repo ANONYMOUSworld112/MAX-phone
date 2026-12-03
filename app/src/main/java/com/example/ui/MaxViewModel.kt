@@ -212,7 +212,8 @@ sealed interface ApiKeyTestState {
 
 data class ImageStudioUiState(
     val mode: String = "CREATE", // CREATE or EDIT
-    val prompt: String = "",
+    val prompt: String = "A futuristic Obsidian Black and Soft Gold smartphone on a dark slate table, cinematic lighting",
+    val canvasPreset: String = "Square (1:1)",
     val sourceBitmap: Bitmap? = null,
     val generatedBitmap: Bitmap? = null,
     val isGenerating: Boolean = false,
@@ -482,7 +483,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedVaultTab = MutableStateFlow(0) // 0=AI Memory, 1=Ideas, 2=Notes, 3=Vocab
     val selectedVaultTab: StateFlow<Int> = _selectedVaultTab.asStateFlow()
 
-    private val _selectedToolsTab = MutableStateFlow(0) // 0=Web, 1=Studio, 2=Shop, 3=Expenses, 4=Focus, 5=Dialer
+    private val _selectedToolsTab = MutableStateFlow(1) // 0=Web, 1=Studio, 2=Shop, 3=Expenses, 4=Focus, 5=Dialer
     val selectedToolsTab: StateFlow<Int> = _selectedToolsTab.asStateFlow()
 
     private val _activityMonitorState = MutableStateFlow(ActivityMonitorState())
@@ -1613,8 +1614,22 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                     if (replyToSave.isNotBlank()) {
                         recordConversationTurn(sharedConversationId, "ASSISTANT", replyToSave, source)
                     }
-                    if (plan.needsClarification && !plan.clarificationQuestion.isNullOrBlank()) {
-                        val pendingSummary = plan.proposals.joinToString("; ") { "${it.toolName}:${it.title}" }
+                    val explicitImagePrompt = extractExplicitImagePrompt(utterance)
+                    val resolvedProposals = if (
+                        explicitImagePrompt != null &&
+                        plan.proposals.none { it.toolName == ToolRegistry.GENERATE_IMAGE }
+                    ) {
+                        plan.proposals + ProposedAction(
+                            toolName = ToolRegistry.GENERATE_IMAGE,
+                            title = explicitImagePrompt.take(80),
+                            detail = explicitImagePrompt
+                        )
+                    } else {
+                        plan.proposals
+                    }
+
+                    if (plan.needsClarification && !plan.clarificationQuestion.isNullOrBlank() && explicitImagePrompt == null) {
+                        val pendingSummary = resolvedProposals.joinToString("; ") { "${it.toolName}:${it.title}" }
                         contextHint = ConversationContextHint(
                             lastActionType = "CLARIFICATION",
                             lastEntityId = null,
@@ -1634,10 +1649,10 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                         _commandStage.value = CommandStage.NeedsClarification(
                             utterance = utterance,
                             question = plan.clarificationQuestion,
-                            proposals = plan.proposals
+                            proposals = resolvedProposals
                         )
                         speakIfAllowed(plan.clarificationQuestion)
-                    } else if (plan.proposals.isEmpty()) {
+                    } else if (resolvedProposals.isEmpty()) {
                         intentHistoryManager.recordIntentSummary(
                             toolName = "CONVERSATION",
                             userUtterance = utterance,
@@ -1655,19 +1670,27 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                         speakIfAllowed(plan.assistantReply)
                     } else {
                         contextHint = ConversationContextHint(
-                            lastActionType = plan.proposals.first().toolName,
-                            lastEntityId = plan.proposals.first().targetExistingId,
+                            lastActionType = resolvedProposals.first().toolName,
+                            lastEntityId = resolvedProposals.first().targetExistingId,
                             lastSummary = utterance,
-                            pendingProposalsSummary = plan.proposals.joinToString("; ") { "${it.toolName}:${it.title}" }
+                            pendingProposalsSummary = resolvedProposals.joinToString("; ") { "${it.toolName}:${it.title}" }
                         )
                         _commandStage.value = CommandStage.Preview(
                             batchId = plan.batchId,
                             utterance = utterance,
                             assistantReply = plan.assistantReply,
-                            proposals = plan.proposals,
+                            proposals = resolvedProposals,
                             rejectedToolNames = plan.rejectedToolNames
                         )
-                        speakIfAllowed(plan.assistantReply)
+                        val autoExecuteDirectTools = resolvedProposals.all { prop ->
+                            prop.validationError == null &&
+                                ToolRegistry.specs[prop.toolName]?.requiresConfirmation == false
+                        }
+                        if (autoExecuteDirectTools) {
+                            confirmPreviewBatch()
+                        } else {
+                            speakIfAllowed(plan.assistantReply)
+                        }
                     }
                 }
             }
@@ -2860,7 +2883,11 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateImageStudioPrompt(prompt: String) {
-        _imageStudioState.value = _imageStudioState.value.copy(prompt = prompt)
+        _imageStudioState.value = _imageStudioState.value.copy(prompt = prompt, errorMessage = null)
+    }
+
+    fun updateImageStudioCanvasPreset(preset: String) {
+        _imageStudioState.value = _imageStudioState.value.copy(canvasPreset = preset)
     }
 
     fun setImageStudioSourceBitmap(bitmap: Bitmap?) {
@@ -2883,6 +2910,37 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private fun extractExplicitImagePrompt(utterance: String): String? {
+        val trimmed = utterance.trim()
+        val prefixes = listOf(
+            "generate an image of ",
+            "generate image of ",
+            "generate an image ",
+            "generate image ",
+            "create an image of ",
+            "create image of ",
+            "create an image ",
+            "create image ",
+            "make an image of ",
+            "make image of ",
+            "draw an image of ",
+            "draw image of ",
+            "synthesize an image of ",
+            "edit this image to ",
+            "edit the image to ",
+            "edit image to ",
+            "edit image "
+        )
+        val lower = trimmed.lowercase()
+        for (prefix in prefixes) {
+            if (lower.startsWith(prefix)) {
+                val remainder = trimmed.substring(prefix.length).trim().trim(':', '-', '"', '\'')
+                if (remainder.isNotBlank()) return remainder
+            }
+        }
+        return null
+    }
+
     private fun isEditImagePrompt(prompt: String): Boolean {
         val lower = prompt.lowercase()
         return lower.startsWith("edit ") ||
@@ -2902,14 +2960,19 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
     fun runImageStudioAction() {
         val state = _imageStudioState.value
         if (state.isGenerating) return
-        val cleanPrompt = state.prompt.trim()
-        if (cleanPrompt.isBlank()) {
-            _imageStudioState.value = state.copy(errorMessage = "Enter a prompt describing the image or edit.")
-            return
+        val isEditMode = state.mode == "EDIT"
+        val defaultFallbackPrompt = if (isEditMode) {
+            "Transform this image into a cinematic sunset masterpiece with dramatic lighting"
+        } else {
+            "A futuristic Obsidian Black and Soft Gold smartphone on a dark slate table, cinematic lighting"
         }
-        val sourceBitmap = state.sourceBitmap
-        if (state.mode == "EDIT" && sourceBitmap == null) {
-            _imageStudioState.value = state.copy(errorMessage = "Pick a photo from your device first (or tap Use Last Image) to edit it.")
+        val cleanPrompt = state.prompt.trim().ifBlank { defaultFallbackPrompt }
+        val effectiveSourceBitmap = state.sourceBitmap ?: if (isEditMode) state.generatedBitmap else null
+        if (isEditMode && effectiveSourceBitmap == null) {
+            _imageStudioState.value = state.copy(
+                prompt = cleanPrompt,
+                errorMessage = "Pick a photo from your device first (or generate an image and tap Edit Magic) to edit it."
+            )
             return
         }
         val apiConfig = currentAiBackendConfig()
@@ -2922,33 +2985,62 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val isEditMode = state.mode == "EDIT"
+        val presetHint = when {
+            state.canvasPreset.contains("Portrait", ignoreCase = true) -> "Vertical 9:16 portrait composition."
+            state.canvasPreset.contains("Landscape", ignoreCase = true) -> "Widescreen 16:9 cinematic landscape composition."
+            state.canvasPreset.contains("4K", ignoreCase = true) -> "4K Ultra HD photorealistic studio quality."
+            else -> ""
+        }
+        val promptWithPreset = if (!isEditMode && presetHint.isNotBlank() && !cleanPrompt.contains(presetHint, ignoreCase = true)) {
+            "$cleanPrompt. $presetHint"
+        } else {
+            cleanPrompt
+        }
+
         viewModelScope.launch {
             _imageStudioState.value = _imageStudioState.value.copy(
+                prompt = cleanPrompt,
+                sourceBitmap = effectiveSourceBitmap ?: _imageStudioState.value.sourceBitmap,
                 isGenerating = true,
                 errorMessage = null,
                 statusMessage = if (isEditMode) {
-                    "Editing image with Gemini (15–60s)..."
+                    "Editing image with Gemini Vision (15–60s)..."
                 } else {
-                    "Creating image with Gemini (15–60s)..."
+                    "Synthesizing image with Gemini Pro Vision (15–60s)..."
                 }
             )
             val res = withContext(Dispatchers.IO) {
-                if (isEditMode && sourceBitmap != null) {
-                    searchAndImageService.editImage(sourceBitmap, cleanPrompt, apiConfig = apiConfig)
+                if (isEditMode && effectiveSourceBitmap != null) {
+                    searchAndImageService.editImage(effectiveSourceBitmap, cleanPrompt, apiConfig = apiConfig)
                 } else {
                     val learned = repository.getMemoriesSnapshot()
-                    searchAndImageService.generateImage(cleanPrompt, learned, apiConfig = apiConfig)
+                    searchAndImageService.generateImage(promptWithPreset, learned, apiConfig = apiConfig)
                 }
             }
             when (res) {
                 is MaxResult.Success -> {
+                    val successMsg = if (isEditMode) "Image edited successfully." else "Image created successfully."
                     _imageStudioState.value = _imageStudioState.value.copy(
                         generatedBitmap = res.data,
                         isGenerating = false,
-                        statusMessage = if (isEditMode) "Image edited successfully." else "Image created successfully.",
+                        statusMessage = successMsg,
                         errorMessage = null
                     )
+                    recordConversationTurn(
+                        sharedConversationId,
+                        "ASSISTANT",
+                        if (isEditMode) "Edited image in MAX Studio: \"$cleanPrompt\"" else "Generated image in MAX Studio: \"$cleanPrompt\"",
+                        "text"
+                    )
+                    intentHistoryManager.recordIntentSummary(
+                        toolName = ToolRegistry.GENERATE_IMAGE,
+                        userUtterance = cleanPrompt,
+                        summary = if (isEditMode) "Edited image: $cleanPrompt" else "Generated image: $cleanPrompt",
+                        status = IntentSummary.STATUS_EXECUTED,
+                        source = IntentSummary.SOURCE_TEXT,
+                        keyEntities = mapOf("prompt" to cleanPrompt.take(100), "mode" to state.mode)
+                    )
+                    _bannerEvents.tryEmit(UiBannerEvent(successMsg))
                 }
                 is MaxResult.Failure -> {
                     _imageStudioState.value = _imageStudioState.value.copy(

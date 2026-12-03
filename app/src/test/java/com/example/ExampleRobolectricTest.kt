@@ -530,6 +530,65 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun toolsScreen_rendersImageStudioWithEnabledGenerateButtonAndPresets() {
+        var generateRunCount = 0
+        var latestPrompt = ImageStudioUiState().prompt
+
+        composeTestRule.setContent {
+            MaxTheme(preference = ThemePreference.DARK) {
+                ToolsScreen(
+                    selectedTab = 1,
+                    onSelectTab = {},
+                    webSearchState = WebSearchUiState.Idle,
+                    imageStudioState = ImageStudioUiState(prompt = latestPrompt),
+                    shoppingItems = emptyList(),
+                    expenses = emptyList(),
+                    focusState = FocusTimerState(),
+                    focusSessions = emptyList(),
+                    hasContactsPermission = false,
+                    onAskGoogleSearch = {},
+                    onClearWebSearch = {},
+                    onSetImageMode = {},
+                    onUpdateImagePrompt = { latestPrompt = it },
+                    onPickImageForEdit = {},
+                    onClearSourceImage = {},
+                    onUseGeneratedAsEditSource = {},
+                    onRunImageStudio = { generateRunCount++ },
+                    onAddShopping = { _, _, _ -> },
+                    onToggleShoppingBought = {},
+                    onDeleteShopping = {},
+                    onAddExpense = { _, _, _, _ -> },
+                    onDeleteExpense = {},
+                    onSelectFocusDuration = { _, _ -> },
+                    onStartFocus = {},
+                    onPauseFocus = {},
+                    onResetFocus = {},
+                    onRequestContactsPermission = {},
+                    onSearchContacts = { emptyList() },
+                    onDialCandidate = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("MAX STUDIO").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_generate_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, generateRunCount)
+
+        composeTestRule.onNodeWithTag("studio_preset_card_0")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, generateRunCount)
+        assertTrue(latestPrompt.contains("chronograph watch", ignoreCase = true))
+    }
+
+    @Test
     fun todayScreenAndPreferences_renderDailyDigestSummaryAndPersistSchedule() = runBlocking {
         // 1. Verify UserPreferencesRepository persists daily digest enabled & preferred delivery time
         val prefsRepo = UserPreferencesRepository(context)
