@@ -907,6 +907,45 @@ class ExampleRobolectricTest {
         // Newest turn is first in DESC window query
         assertEquals("Shared conversation turn #999", firstWindow.first().text)
     }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun voiceNoteRecorderAndLoudSpeakerRoute_enforcesMicPermissionAndEnablesSpeakerphone() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        audioManager.isSpeakerphoneOn = false
+
+        val speechController = com.example.platform.SpeechAndTtsController(context)
+        speechController.ensureLoudSpeakerRoute()
+
+        assertEquals(android.media.AudioManager.MODE_NORMAL, audioManager.mode)
+        assertTrue(audioManager.isSpeakerphoneOn)
+        speechController.release()
+
+        val shadowApp = org.robolectric.Shadows.shadowOf(context as android.app.Application)
+        shadowApp.denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        // Starting recording without RECORD_AUDIO permission must fail gracefully
+        val deniedStart = com.example.platform.VoiceNoteRecorderEngine.startRecording(context)
+        assertTrue(deniedStart is MaxResult.Failure)
+        assertTrue(!com.example.platform.VoiceNoteRecorderEngine.state.value.isRecording)
+
+        // Grant RECORD_AUDIO permission and record a voice note for Firebase AI intent extraction
+        shadowApp.grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val grantedStart = com.example.platform.VoiceNoteRecorderEngine.startRecording(context, "Remind me to buy notebooks")
+        assertTrue(grantedStart is MaxResult.Success)
+        assertTrue(com.example.platform.VoiceNoteRecorderEngine.state.value.isRecording)
+
+        com.example.platform.VoiceNoteRecorderEngine.updateLiveTranscriptHint("Remind me to buy notebooks and log 120 rupees stationery")
+        val stopRes = com.example.platform.VoiceNoteRecorderEngine.stopRecording(context)
+        assertTrue(stopRes is MaxResult.Success)
+        val payload = (stopRes as MaxResult.Success).data
+        assertTrue(payload.audioBytes.isNotEmpty())
+        assertEquals("Remind me to buy notebooks and log 120 rupees stationery", payload.transcriptHint)
+
+        com.example.platform.VoiceNoteRecorderEngine.markProcessingComplete("Extracted 2 intent(s)")
+        assertEquals("Extracted 2 intent(s)", com.example.platform.VoiceNoteRecorderEngine.state.value.lastExtractedSummary)
+    }
 }
 
 

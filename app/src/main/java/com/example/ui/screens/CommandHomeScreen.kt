@@ -93,6 +93,7 @@ import com.example.data.remote.LiveSpeaker
 import com.example.data.remote.LiveTranscriptItem
 import com.example.data.repository.formatTimeOnly
 import com.example.platform.SpeechState
+import com.example.platform.VoiceNoteRecordingState
 import com.example.ui.ActivityMonitorState
 import com.example.ui.AuthUiState
 import com.example.ui.CommandStage
@@ -164,7 +165,11 @@ fun CommandHomeScreen(
     sharedConversationTurns: List<ConversationTurnEntity> = emptyList(),
     totalConversationTurnCount: Int = sharedConversationTurns.size,
     onLoadMoreConversationTurns: () -> Unit = {},
-    onClearConversationHistory: () -> Unit = {}
+    onClearConversationHistory: () -> Unit = {},
+    voiceNoteState: VoiceNoteRecordingState = VoiceNoteRecordingState(),
+    onStartVoiceNote: () -> Unit = {},
+    onStopAndExtractVoiceNote: () -> Unit = {},
+    onCancelVoiceNote: () -> Unit = {}
 ) {
     var showTextComposer by remember { mutableStateOf(false) }
     var showRecentAndCapabilities by remember { mutableStateOf(false) }
@@ -312,6 +317,15 @@ fun CommandHomeScreen(
                             onUndo = onUndoOperation,
                             onDismissCompleted = onDismissCompletedNotice,
                             onOpenTasks = onOpenManualTasks
+                        )
+                    }
+
+                    item(key = "voice_note_intent_capture", contentType = "voice_note_card") {
+                        VoiceNoteIntentCaptureCard(
+                            voiceNoteState = voiceNoteState,
+                            onStartVoiceNote = onStartVoiceNote,
+                            onStopAndExtractVoiceNote = onStopAndExtractVoiceNote,
+                            onCancelVoiceNote = onCancelVoiceNote
                         )
                     }
 
@@ -1737,6 +1751,186 @@ private fun HomeInlinePromptEntryCard(
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(17.dp)
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceNoteIntentCaptureCard(
+    voiceNoteState: VoiceNoteRecordingState,
+    onStartVoiceNote: () -> Unit,
+    onStopAndExtractVoiceNote: () -> Unit,
+    onCancelVoiceNote: () -> Unit
+) {
+    val haptics = rememberVoiceHapticController()
+    Surface(
+        color = Color(0xFF1D1B1B),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (voiceNoteState.isRecording) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("command_voice_note_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (voiceNoteState.isRecording) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color(0xFF2B2A2A)
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (voiceNoteState.isProcessingAi) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (voiceNoteState.isRecording) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
+                                    contentDescription = "Voice Note Microphone",
+                                    tint = if (voiceNoteState.isRecording) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = when {
+                                voiceNoteState.isRecording -> "Recording Voice Note • ${voiceNoteState.elapsedSeconds}s"
+                                voiceNoteState.isProcessingAi -> "Extracting Intents via Firebase AI..."
+                                else -> "Voice Note AI Intent Capture"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when {
+                                voiceNoteState.isRecording && voiceNoteState.liveTranscriptHint.isNotBlank() ->
+                                    "\"${voiceNoteState.liveTranscriptHint}\""
+                                voiceNoteState.isRecording ->
+                                    "Speak tasks, reminders, expenses, or notes — tap Extract when done"
+                                !voiceNoteState.lastExtractedSummary.isNullOrBlank() ->
+                                    voiceNoteState.lastExtractedSummary
+                                !voiceNoteState.errorMessage.isNullOrBlank() ->
+                                    voiceNoteState.errorMessage
+                                else ->
+                                    "Record a microphone voice note for Firebase AI intent extraction"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (!voiceNoteState.errorMessage.isNullOrBlank()) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (voiceNoteState.isRecording) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = onCancelVoiceNote,
+                            modifier = Modifier.testTag("cancel_voice_note_button")
+                        ) {
+                            Text("Cancel", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Surface(
+                            onClick = {
+                                haptics.onAiProcessingStarted()
+                                onStopAndExtractVoiceNote()
+                            },
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("stop_extract_voice_note_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop and extract intents",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Extract",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        onClick = {
+                            haptics.onVoiceInputPressed()
+                            onStartVoiceNote()
+                        },
+                        enabled = !voiceNoteState.isProcessingAi,
+                        color = Color(0xFF2B2A2A),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.testTag("start_voice_note_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "Record Voice Note",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Record Note",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                 }
             }
         }

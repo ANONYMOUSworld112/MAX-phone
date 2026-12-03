@@ -15,6 +15,7 @@ import com.example.data.local.VocabularyEntity
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -47,6 +48,11 @@ data class LearningReflectionResult(
     val insights: List<LearnedInsightProposal>
 )
 
+data class VoiceNoteExtractionResult(
+    val transcript: String,
+    val plan: InterpretationPlan
+)
+
 /**
  * Gemini interpretation layer backed by Firebase AI Logic (`gemini-3.8-flash`).
  * Enforces "AI Proposes, Application Disposes": outputs strict JSON proposals validated
@@ -58,6 +64,7 @@ class GeminiCommandInterpreter {
         Schema.obj(
             properties = mapOf(
                 "assistantReply" to Schema.string(description = "Concise, helpful, calm response describing what MAX understood."),
+                "voiceNoteTranscript" to Schema.string(description = "Exact transcription of the user's recorded voice note audio when audio input is provided.", nullable = true),
                 "needsClarification" to Schema.boolean(description = "True when required time/target is genuinely ambiguous."),
                 "clarificationQuestion" to Schema.string(description = "Single focused question if clarification is needed.", nullable = true),
                 "actions" to Schema.array(
@@ -116,7 +123,7 @@ class GeminiCommandInterpreter {
                     )
                 )
             ),
-            optionalProperties = listOf("clarificationQuestion")
+            optionalProperties = listOf("clarificationQuestion", "voiceNoteTranscript")
         )
     }
 
@@ -430,6 +437,290 @@ class GeminiCommandInterpreter {
         } catch (e: Exception) {
             Log.e(TAG, "Gemini command interpretation failed", e)
             MaxResult.Failure(MaxErrors.aiOfflineOrFailed(e.localizedMessage))
+        }
+    }
+
+    /**
+     * Multimodal Firebase AI voice note processor: accepts recorded microphone audio bytes (`audio/mp4` or `audio/wav`),
+     * transcribes the spoken voice note, and extracts all structured intents (`save_note`, `capture_task`,
+     * `capture_reminder`, `record_expense`, `add_shopping_item`, `log_idea`, etc.).
+     */
+    suspend fun interpretVoiceNoteAudio(
+        audioBytes: ByteArray,
+        mimeType: String = "audio/mp4",
+        durationSeconds: Int = 0,
+        transcriptHint: String = "",
+        timezoneId: String = TimeZone.getDefault().id,
+        nowMillis: Long = System.currentTimeMillis(),
+        vocabulary: List<VocabularyEntity> = emptyList(),
+        contextHint: ConversationContextHint? = null,
+        memories: List<UserMemoryEntity> = emptyList(),
+        recentTurns: List<ConversationTurnEntity> = emptyList(),
+        recentIntentSummaries: List<IntentSummary> = emptyList(),
+        userSession: UserSessionContext = UserSessionContext(),
+        activeAppStateSummary: String = "",
+        apiConfig: AiBackendConfig = AiBackendConfig(),
+        userProfilePrompt: String = ""
+    ): MaxResult<VoiceNoteExtractionResult> {
+        val tz = TimeZone.getTimeZone(timezoneId)
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss (EEEE)", Locale.US).apply { timeZone = tz }
+        val currentLocalDisplay = sdf.format(Date(nowMillis))
+        val registeredToolNames = ToolRegistry.specs.keys.joinToString(", ")
+
+        val vocabSection = if (vocabulary.isEmpty()) "None" else {
+            vocabulary.take(15).joinToString("; ") { "${it.alias} -> ${it.canonicalValue} (${it.category})" }
+        }
+        val memorySection = if (memories.isEmpty()) "None yet." else {
+            memories.take(10).joinToString("\n") { "- [${it.category}] ${it.fact}" }
+        }
+        val intentHistorySection = IntentHistoryManager.formatForGeminiContext(
+            summaries = recentIntentSummaries,
+            timezoneId = timezoneId,
+            maxItems = 8
+        )
+        val hintClause = if (transcriptHint.isNotBlank()) {
+            "\nOn-device speech recognizer hint (use if audio is quiet): \"$transcriptHint\""
+        } else {
+            ""
+        }
+
+        val prompt = """
+            You are MAX's multimodal Voice Note & Intent Extraction Engine powered by Firebase AI.
+            Listen carefully to the attached user voice note audio (${durationSeconds}s) and perform two tasks:
+            1. Transcribe the user's spoken voice note into `voiceNoteTranscript`.
+            2. Extract every actionable intent mentioned in the voice note into `actions` using ONLY registered tools: [$registeredToolNames].
+               - Always include a `capture_note` action capturing the clean voice note summary (`title` = concise 3-6 word subject, `detail` = full structured note text) UNLESS the user only gave a direct control command.
+               - In addition, if the voice note mentions any tasks to do, reminders with times, expenses spent, ideas, or shopping items, extract separate action objects (`capture_task`, `capture_reminder`, `record_expense`, `capture_shopping_item`, `capture_idea`) for each one!
+            3. Current device local date & time: $currentLocalDisplay | Timezone: $timezoneId.
+            4. Resolve relative dates ("tomorrow", "at 7 PM", "in 30 minutes") into exact yyyy-MM-dd'T'HH:mm:ss in $timezoneId.
+            5. Active user context: ${userSession.toAiConversationContext()} $userProfilePrompt
+            6. Active App State:
+            ${activeAppStateSummary.ifBlank { "No active items." }}
+            7. Personal vocabulary: $vocabSection
+            8. Learned user memories:
+            $memorySection
+            9. Recent intent history:
+            $intentHistorySection$hintClause
+        """.trimIndent()
+
+        return try {
+            val rawJson = if (apiConfig.isCustomKeyActive) {
+                when (
+                    val directRes = withTimeout(60_000L) {
+                        GeminiDirectApiClient.generateJsonWithAudio(
+                            config = apiConfig,
+                            audioBytes = audioBytes,
+                            mimeType = mimeType,
+                            userPrompt = prompt,
+                            temperature = 0.2
+                        )
+                    }
+                ) {
+                    is MaxResult.Success -> directRes.data
+                    is MaxResult.Failure -> {
+                        if (transcriptHint.isNotBlank()) {
+                            return interpretVoiceNoteFromFallbackHint(
+                                transcriptHint = transcriptHint,
+                                timezoneId = timezoneId,
+                                nowMillis = nowMillis,
+                                vocabulary = vocabulary,
+                                contextHint = contextHint,
+                                memories = memories,
+                                recentTurns = recentTurns,
+                                recentIntentSummaries = recentIntentSummaries,
+                                userSession = userSession,
+                                activeAppStateSummary = activeAppStateSummary,
+                                apiConfig = apiConfig,
+                                userProfilePrompt = userProfilePrompt
+                            )
+                        }
+                        return directRes
+                    }
+                }
+            } else {
+                val response = withTimeout(60_000L) {
+                    commandModel.generateContent(
+                        content {
+                            inlineData(audioBytes, mimeType)
+                            text(prompt)
+                        }
+                    )
+                }
+                response.text?.takeIf { it.isNotBlank() }
+                    ?: if (transcriptHint.isNotBlank()) {
+                        return interpretVoiceNoteFromFallbackHint(
+                            transcriptHint = transcriptHint,
+                            timezoneId = timezoneId,
+                            nowMillis = nowMillis,
+                            vocabulary = vocabulary,
+                            contextHint = contextHint,
+                            memories = memories,
+                            recentTurns = recentTurns,
+                            recentIntentSummaries = recentIntentSummaries,
+                            userSession = userSession,
+                            activeAppStateSummary = activeAppStateSummary,
+                            apiConfig = apiConfig,
+                            userProfilePrompt = userProfilePrompt
+                        )
+                    } else {
+                        return MaxResult.Failure(MaxErrors.aiOfflineOrFailed("Empty voice note response from Firebase AI"))
+                    }
+            }
+
+            val json = JSONObject(GeminiDirectApiClient.stripJsonCodeFences(rawJson))
+            val transcript = json.optString("voiceNoteTranscript", "")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?: transcriptHint.ifBlank { json.optString("assistantReply", "Voice note captured") }
+            val assistantReply = json.optString("assistantReply", "Processed your voice note and extracted your intents.")
+            val needsClarification = json.optBoolean("needsClarification", false)
+            val clarificationQuestion = json.optString("clarificationQuestion", "")
+                .takeIf { it.isNotBlank() && it != "null" }
+            val actionsArray = json.optJSONArray("actions")
+
+            val proposals = mutableListOf<ProposedAction>()
+            val rejectedTools = mutableListOf<String>()
+            val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = tz }
+
+            if (actionsArray != null) {
+                for (i in 0 until actionsArray.length()) {
+                    val item = actionsArray.getJSONObject(i)
+                    val toolName = item.optString("toolName", "")
+                    if (!ToolRegistry.specs.containsKey(toolName)) {
+                        rejectedTools.add(toolName.ifBlank { "unknown_tool" })
+                        continue
+                    }
+                    val isoLocal = item.optString("triggerAtIsoLocal", "").takeIf { it.isNotBlank() && it != "null" }
+                    val parsedUtc = isoLocal?.let { runCatching { isoParser.parse(it)?.time }.getOrNull() }
+                    val rawProposal = ProposedAction(
+                        toolName = toolName,
+                        title = item.optString("title", "").trim().ifBlank { transcript.take(48) },
+                        detail = item.optString("detail", "").takeIf { it != "null" }.orEmpty().trim().ifBlank { transcript },
+                        category = item.optString("category", "General").takeIf { it.isNotBlank() && it != "null" } ?: "General",
+                        priority = item.optString("priority", "NORMAL"),
+                        triggerAtUtc = parsedUtc,
+                        triggerHumanLabel = item.optString("triggerHumanLabel", "").takeIf { it != "null" }.orEmpty(),
+                        recurrenceFreq = item.optString("recurrenceFreq", "NONE"),
+                        recurrenceInterval = item.optInt("recurrenceInterval", 0),
+                        quantity = item.optString("quantity", "1").takeIf { it.isNotBlank() && it != "null" } ?: "1",
+                        amountInr = if (item.has("amountInr") && !item.isNull("amountInr")) item.optDouble("amountInr") else null,
+                        merchant = item.optString("merchant", "").takeIf { it != "null" }.orEmpty(),
+                        durationMinutes = if (item.has("durationMinutes") && !item.isNull("durationMinutes")) item.optInt("durationMinutes") else null,
+                        contactQuery = item.optString("contactQuery", "").takeIf { it.isNotBlank() && it != "null" },
+                        followUpTarget = item.optString("followUpTarget", "").takeIf { it.isNotBlank() && it != "null" },
+                        confidence = item.optDouble("confidence", 0.92).coerceIn(0.0, 1.0)
+                    )
+                    val validation = ToolRegistry.validate(rawProposal)
+                    val validatedProposal = when (validation) {
+                        is MaxResult.Success -> rawProposal
+                        is MaxResult.Failure -> rawProposal.copy(validationError = validation.error.userMessage)
+                    }
+                    proposals.add(validatedProposal)
+                }
+            }
+
+            if (proposals.isEmpty() && transcript.isNotBlank()) {
+                proposals.add(
+                    ProposedAction(
+                        toolName = ToolRegistry.CAPTURE_NOTE,
+                        title = transcript.take(45),
+                        detail = transcript,
+                        category = "Voice Note"
+                    )
+                )
+            }
+
+            MaxResult.Success(
+                VoiceNoteExtractionResult(
+                    transcript = transcript,
+                    plan = InterpretationPlan(
+                        assistantReply = assistantReply,
+                        needsClarification = needsClarification,
+                        clarificationQuestion = clarificationQuestion,
+                        proposals = proposals,
+                        rejectedToolNames = rejectedTools
+                    )
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Voice note interpretation timed out", e)
+            MaxResult.Failure(MaxErrors.aiTimeout())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Voice note interpretation failed", e)
+            if (transcriptHint.isNotBlank()) {
+                interpretVoiceNoteFromFallbackHint(
+                    transcriptHint = transcriptHint,
+                    timezoneId = timezoneId,
+                    nowMillis = nowMillis,
+                    vocabulary = vocabulary,
+                    contextHint = contextHint,
+                    memories = memories,
+                    recentTurns = recentTurns,
+                    recentIntentSummaries = recentIntentSummaries,
+                    userSession = userSession,
+                    activeAppStateSummary = activeAppStateSummary,
+                    apiConfig = apiConfig,
+                    userProfilePrompt = userProfilePrompt
+                )
+            } else {
+                MaxResult.Failure(MaxErrors.aiOfflineOrFailed(e.localizedMessage))
+            }
+        }
+    }
+
+    private suspend fun interpretVoiceNoteFromFallbackHint(
+        transcriptHint: String,
+        timezoneId: String,
+        nowMillis: Long,
+        vocabulary: List<VocabularyEntity>,
+        contextHint: ConversationContextHint?,
+        memories: List<UserMemoryEntity>,
+        recentTurns: List<ConversationTurnEntity>,
+        recentIntentSummaries: List<IntentSummary>,
+        userSession: UserSessionContext,
+        activeAppStateSummary: String,
+        apiConfig: AiBackendConfig,
+        userProfilePrompt: String
+    ): MaxResult<VoiceNoteExtractionResult> {
+        return when (
+            val res = interpretCommand(
+                utterance = "Voice Note: $transcriptHint",
+                timezoneId = timezoneId,
+                nowMillis = nowMillis,
+                vocabulary = vocabulary,
+                contextHint = contextHint,
+                memories = memories,
+                recentTurns = recentTurns,
+                recentIntentSummaries = recentIntentSummaries,
+                userSession = userSession,
+                activeAppStateSummary = activeAppStateSummary,
+                apiConfig = apiConfig,
+                userProfilePrompt = userProfilePrompt
+            )
+        ) {
+            is MaxResult.Success -> {
+                val basePlan = res.data
+                val ensuredProposals = if (basePlan.proposals.isEmpty()) {
+                    listOf(
+                        ProposedAction(
+                            toolName = ToolRegistry.CAPTURE_NOTE,
+                            title = transcriptHint.take(45),
+                            detail = transcriptHint,
+                            category = "Voice Note"
+                        )
+                    )
+                } else {
+                    basePlan.proposals
+                }
+                MaxResult.Success(
+                    VoiceNoteExtractionResult(
+                        transcript = transcriptHint,
+                        plan = basePlan.copy(proposals = ensuredProposals)
+                    )
+                )
+            }
+            is MaxResult.Failure -> res
         }
     }
 

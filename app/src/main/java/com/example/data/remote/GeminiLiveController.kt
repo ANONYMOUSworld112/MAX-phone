@@ -240,6 +240,7 @@ class GeminiLiveController(
             liveOutputDraft = ""
         )
 
+        speechController.ensureLoudSpeakerRoute()
         beginListeningTurn()
     }
 
@@ -272,6 +273,7 @@ class GeminiLiveController(
                 statusHint = "Resumed — listening now",
                 errorMessage = null
             )
+            speechController.ensureLoudSpeakerRoute()
             beginListeningTurn()
         }
     }

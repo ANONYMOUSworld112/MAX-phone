@@ -215,10 +215,10 @@ fun MaxApp(viewModel: MaxViewModel) {
     ) { granted ->
         viewModel.refreshCapabilities()
         if (granted) {
-            if (pendingMicAction == "VOICE_COMMAND") {
-                viewModel.startVoiceCapture()
-            } else {
-                viewModel.startGeminiLive()
+            when (pendingMicAction) {
+                "VOICE_COMMAND" -> viewModel.startVoiceCapture()
+                "VOICE_NOTE" -> viewModel.startVoiceNoteRecording()
+                else -> viewModel.startGeminiLive()
             }
         } else {
             scope.launch {
@@ -310,10 +310,7 @@ fun MaxApp(viewModel: MaxViewModel) {
         val focusAlert by viewModel.focusCompletionAlert.collectAsStateWithLifecycle()
         val contactDisambiguation by viewModel.contactDisambiguation.collectAsStateWithLifecycle()
         val capabilities by viewModel.capabilitySnapshot.collectAsStateWithLifecycle()
-        val allTasks by viewModel.tasks.collectAsStateWithLifecycle()
-        val openTaskBadgeCount = remember(allTasks) {
-            allTasks.count { !it.deleted && it.status != "DONE" }
-        }
+        val openTaskBadgeCount by viewModel.openTaskBadgeCount.collectAsStateWithLifecycle()
 
         val contactsPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -729,6 +726,7 @@ fun MaxApp(viewModel: MaxViewModel) {
                                 val learningState by viewModel.learningState.collectAsStateWithLifecycle()
                                 val isOnline by viewModel.isOnlineState.collectAsStateWithLifecycle()
                                 val interactionMode by viewModel.interactionMode.collectAsStateWithLifecycle()
+                                val voiceNoteState by viewModel.voiceNoteState.collectAsStateWithLifecycle()
 
                                 var allowHomeHistorySubscription by remember { mutableStateOf(false) }
                                 LaunchedEffect(Unit) {
@@ -818,7 +816,18 @@ fun MaxApp(viewModel: MaxViewModel) {
                                     sharedConversationTurns = sharedConversationTurns,
                                     totalConversationTurnCount = totalConversationTurnCount,
                                     onLoadMoreConversationTurns = viewModel::loadMoreConversationHistory,
-                                    onClearConversationHistory = viewModel::clearConversationHistory
+                                    onClearConversationHistory = viewModel::clearConversationHistory,
+                                    voiceNoteState = voiceNoteState,
+                                    onStartVoiceNote = {
+                                        if (viewModel.capabilities.hasMicPermission()) {
+                                            viewModel.startVoiceNoteRecording()
+                                        } else {
+                                            pendingMicAction = "VOICE_NOTE"
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    },
+                                    onStopAndExtractVoiceNote = viewModel::stopAndProcessVoiceNoteRecording,
+                                    onCancelVoiceNote = viewModel::cancelVoiceNoteRecording
                                 )
                             }
 

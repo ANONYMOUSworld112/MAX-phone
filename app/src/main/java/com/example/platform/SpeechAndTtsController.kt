@@ -100,13 +100,16 @@ class SpeechAndTtsController(private val context: Context) {
                     ttsReady = (status == TextToSpeech.SUCCESS)
                     if (ttsReady) {
                         runCatching {
+                            // Use USAGE_MEDIA so MAX speaks loudly through the main loudspeaker
+                            // instead of routing to the quiet top earpiece receiver used for calls.
                             tts?.setAudioAttributes(
                                 android.media.AudioAttributes.Builder()
-                                    .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
                                     .build()
                             )
                         }
+                        ensureLoudSpeakerRoute()
                         runCatching {
                             val res = tts?.setLanguage(Locale.forLanguageTag("en-IN"))
                             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -134,8 +137,9 @@ class SpeechAndTtsController(private val context: Context) {
                         val pending = pendingSpeakRequest
                         pendingSpeakRequest = null
                         if (pending != null && activeUtteranceId == pending.second && !activeUtteranceFired.get()) {
+                            ensureLoudSpeakerRoute()
                             val res = runCatching {
-                                tts?.speak(pending.first, TextToSpeech.QUEUE_FLUSH, null, pending.second)
+                                tts?.speak(pending.first, TextToSpeech.QUEUE_FLUSH, createLoudSpeakerTtsBundle(), pending.second)
                             }.getOrDefault(TextToSpeech.ERROR)
                             if (res != TextToSpeech.SUCCESS) {
                                 completeUtterance(pending.second)
@@ -377,9 +381,10 @@ class SpeechAndTtsController(private val context: Context) {
 
         if (ttsReady && tts != null) {
             pendingSpeakRequest = null
+            ensureLoudSpeakerRoute()
             _speechState.value = _speechState.value.copy(isSpeaking = true, spokenText = clean)
             val res = runCatching {
-                tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, createLoudSpeakerTtsBundle(), utteranceId)
             }.getOrDefault(TextToSpeech.ERROR)
 
             if (res != TextToSpeech.SUCCESS) {
@@ -457,6 +462,45 @@ class SpeechAndTtsController(private val context: Context) {
     }
 
     /**
+     * Forces MAX voice output onto the loud main speakerphone (rather than the top earpiece used for phone calls)
+     * whenever external headphones/Bluetooth audio are not connected.
+     */
+    @Suppress("DEPRECATION")
+    fun ensureLoudSpeakerRoute() {
+        runCatching {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (!isHeadsetOrExternalAudioConnected()) {
+                if (audioManager.mode == AudioManager.MODE_IN_COMMUNICATION ||
+                    audioManager.mode == AudioManager.MODE_IN_CALL
+                ) {
+                    audioManager.mode = AudioManager.MODE_NORMAL
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    val commDevice = audioManager.communicationDevice
+                    if (commDevice != null && commDevice.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                        val speakerDevice = audioManager.availableCommunicationDevices.firstOrNull {
+                            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                        }
+                        if (speakerDevice != null) {
+                            audioManager.setCommunicationDevice(speakerDevice)
+                        } else {
+                            audioManager.clearCommunicationDevice()
+                        }
+                    }
+                }
+                if (!audioManager.isSpeakerphoneOn) {
+                    audioManager.isSpeakerphoneOn = true
+                }
+            }
+        }
+    }
+
+    private fun createLoudSpeakerTtsBundle(): Bundle = Bundle().apply {
+        putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+    }
+
+    /**
      * Returns true when audio output is routed to wired headphones, USB headset, or Bluetooth
      * earpiece rather than the built-in phone loudspeaker. When on loudspeaker, acoustic bleed
      * from TTS output into the microphone would falsely trigger hands-free barge-in.
@@ -516,7 +560,7 @@ class SpeechAndTtsController(private val context: Context) {
 
                 recorder = runCatching {
                     AudioRecord(
-                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
                         sampleRate,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,

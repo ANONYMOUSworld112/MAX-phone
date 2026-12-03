@@ -120,6 +120,61 @@ object GeminiDirectApiClient {
         }
     }
 
+    suspend fun generateJsonWithAudio(
+        config: AiBackendConfig,
+        audioBytes: ByteArray,
+        mimeType: String,
+        userPrompt: String,
+        temperature: Double = 0.2
+    ): MaxResult<String> = withContext(Dispatchers.IO) {
+        val cleanKey = config.apiKey.trim()
+        if (cleanKey.isBlank()) {
+            return@withContext MaxResult.Failure(
+                MaxErrors.validationFailed("Personal Gemini API key is empty. Enter it in Settings or switch to Firebase AI.")
+            )
+        }
+        val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+        val parts = JSONArray()
+            .put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject()
+                        .put("mime_type", mimeType)
+                        .put("data", base64Audio)
+                )
+            )
+            .put(JSONObject().put("text", userPrompt))
+
+        val body = JSONObject().apply {
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("parts", parts)
+                )
+            )
+            put(
+                "generationConfig",
+                JSONObject()
+                    .put("temperature", temperature)
+                    .put("responseMimeType", "application/json")
+            )
+        }
+
+        when (val rawResult = postGenerateContent(cleanKey, config.resolvedModelName, body)) {
+            is MaxResult.Failure -> rawResult
+            is MaxResult.Success -> {
+                val text = extractCandidateText(rawResult.data)
+                if (text.isBlank()) {
+                    MaxResult.Failure(MaxErrors.aiOfflineOrFailed("Gemini API returned an empty audio response."))
+                } else {
+                    MaxResult.Success(stripJsonCodeFences(text))
+                }
+            }
+        }
+    }
+
     suspend fun generateGroundedSearch(
         config: AiBackendConfig,
         query: String,

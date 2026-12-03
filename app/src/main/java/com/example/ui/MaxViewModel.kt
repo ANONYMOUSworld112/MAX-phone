@@ -59,6 +59,8 @@ import com.example.platform.FocusAlertHelper
 import com.example.platform.ReminderScheduler
 import com.example.platform.SpeechAndTtsController
 import com.example.platform.SpeechState
+import com.example.platform.VoiceNoteRecorderEngine
+import com.example.platform.VoiceNoteRecordingState
 import com.example.ui.theme.ThemePreference
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -291,6 +293,15 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         repository.tasksFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     }
+
+    val openTaskBadgeCount: StateFlow<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        repository.tasksFlow
+            .map { list -> list.count { !it.deleted && it.status != "DONE" } }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    }
+
+    val voiceNoteState: StateFlow<VoiceNoteRecordingState> = VoiceNoteRecorderEngine.state
 
     val taskCategories: StateFlow<List<TaskCategoryEntity>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         repository.taskCategoriesFlow
@@ -1519,10 +1530,206 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun startVoiceNoteRecording() {
+        val prefs = preferences.value
+        if (!prefs.aiConsentGranted) {
+            _bannerEvents.tryEmit(UiBannerEvent("Enable Cloud AI Processing in Settings to process voice notes."))
+            return
+        }
+        if (!capabilities.hasMicPermission()) {
+            _bannerEvents.tryEmit(UiBannerEvent("Microphone permission is required to record voice notes."))
+            return
+        }
+        if (liveState.value.connectionState != GeminiLiveConnectionState.IDLE) {
+            liveController.stopLiveSession()
+        }
+        speechController.stopSpeaking()
+        speechController.stopListening()
+        speechController.clearError()
+
+        when (val startRes = VoiceNoteRecorderEngine.startRecording(getApplication())) {
+            is MaxResult.Failure -> {
+                _bannerEvents.tryEmit(UiBannerEvent(startRes.error.userMessage))
+            }
+            is MaxResult.Success -> {
+                // Also run on-device speech recognition in the background if available to provide a live
+                // transcript preview and fallback hint while the microphone audio file is being recorded.
+                speechController.startListening(
+                    onPartialResult = { partial ->
+                        if (partial.isNotBlank()) {
+                            VoiceNoteRecorderEngine.updateLiveTranscriptHint(partial)
+                        }
+                    },
+                    onFinalResult = { finalTranscript ->
+                        if (finalTranscript.isNotBlank()) {
+                            VoiceNoteRecorderEngine.updateLiveTranscriptHint(finalTranscript)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    fun cancelVoiceNoteRecording() {
+        speechController.stopListening()
+        VoiceNoteRecorderEngine.cancelRecording(getApplication())
+    }
+
+    fun stopAndProcessVoiceNoteRecording() {
+        speechController.stopListening()
+        val payload = when (val stopRes = VoiceNoteRecorderEngine.stopRecording(getApplication())) {
+            is MaxResult.Failure -> {
+                _bannerEvents.tryEmit(UiBannerEvent(stopRes.error.userMessage))
+                return
+            }
+            is MaxResult.Success -> stopRes.data
+        }
+
+        val prefs = preferences.value
+        if (!prefs.aiConsentGranted) {
+            VoiceNoteRecorderEngine.markProcessingFailed("Cloud AI consent is required in Settings.")
+            _commandStage.value = CommandStage.Error(MaxErrors.aiConsentRequired(), payload.transcriptHint)
+            return
+        }
+        if (!capabilities.isOnline()) {
+            val offlineText = payload.transcriptHint.ifBlank {
+                "Voice note recorded (${payload.durationSeconds}s) — saved locally while offline."
+            }
+            viewModelScope.launch {
+                val (note, _) = repository.createNote(
+                    title = offlineText.take(45),
+                    body = offlineText,
+                    source = "voice"
+                )
+                VoiceNoteRecorderEngine.markProcessingComplete("Saved offline voice note: ${note.title}")
+                _bannerEvents.tryEmit(UiBannerEvent("Offline: saved voice note to Vault."))
+            }
+            return
+        }
+
+        governor.interruptCurrent(InterruptReason.SUPERSEDED)
+        viewModelScope.launch {
+            val displayUtterance = payload.transcriptHint.ifBlank {
+                "Voice note (${payload.durationSeconds}s audio)"
+            }
+            _commandStage.value = CommandStage.Processing(displayUtterance)
+
+            val result = governor.execute(
+                label = "Extracting intents from voice note",
+                kind = ExecutionKind.USER_COMMAND
+            ) { signal, _ ->
+                when (val cp = signal.checkpoint()) {
+                    is MaxResult.Failure -> cp
+                    is MaxResult.Success -> {
+                        val vocab = repository.getVocabularySnapshot()
+                        val learnedMemories = repository.getMemoriesSnapshot()
+                        val recentTurns = repository.getRecentConversationTurns(8)
+                        val recentIntents = intentHistoryManager.getRecentSummariesSnapshot(_userSession.value.uid, 10)
+                        interpreter.interpretVoiceNoteAudio(
+                            audioBytes = payload.audioBytes,
+                            mimeType = payload.mimeType,
+                            durationSeconds = payload.durationSeconds,
+                            transcriptHint = payload.transcriptHint,
+                            timezoneId = TimeZone.getDefault().id,
+                            nowMillis = System.currentTimeMillis(),
+                            vocabulary = vocab,
+                            contextHint = contextHint,
+                            memories = learnedMemories,
+                            recentTurns = recentTurns,
+                            recentIntentSummaries = recentIntents,
+                            userSession = _userSession.value,
+                            activeAppStateSummary = buildLiveAppStateSnapshot(),
+                            apiConfig = currentAiBackendConfig(),
+                            userProfilePrompt = preferences.value.buildAiProfilePromptBlock()
+                        )
+                    }
+                }
+            }
+
+            when (result) {
+                is MaxResult.Failure -> {
+                    VoiceNoteRecorderEngine.markProcessingFailed(result.error.userMessage)
+                    _commandStage.value = CommandStage.Error(result.error, displayUtterance)
+                    _bannerEvents.tryEmit(UiBannerEvent(result.error.userMessage))
+                }
+                is MaxResult.Success -> {
+                    val extraction = result.data
+                    val cleanTranscript = extraction.transcript.trim().ifBlank { displayUtterance }
+                    val plan = extraction.plan
+
+                    recordConversationTurn(
+                        sharedConversationId,
+                        "USER",
+                        "🎙️ Voice Note (${payload.durationSeconds}s): $cleanTranscript",
+                        "voice"
+                    )
+                    if (plan.assistantReply.isNotBlank()) {
+                        recordConversationTurn(sharedConversationId, "ASSISTANT", plan.assistantReply, "voice")
+                    }
+
+                    // Always persist the captured voice note in the Vault so the user never loses their recording
+                    val hasSaveNoteProposal = plan.proposals.any { it.toolName == ToolRegistry.CAPTURE_NOTE }
+                    if (!hasSaveNoteProposal && cleanTranscript.isNotBlank()) {
+                        repository.createNote(
+                            title = "Voice Note: ${cleanTranscript.take(36)}",
+                            body = cleanTranscript,
+                            source = "voice"
+                        )
+                    }
+
+                    val extractedSummary = if (plan.proposals.isNotEmpty()) {
+                        "Extracted ${plan.proposals.size} intent(s): " +
+                            plan.proposals.joinToString(", ") { "${it.toolName} (${it.title})" }
+                    } else {
+                        "Saved voice note: \"$cleanTranscript\""
+                    }
+                    VoiceNoteRecorderEngine.markProcessingComplete(extractedSummary)
+
+                    if (plan.proposals.isNotEmpty()) {
+                        contextHint = ConversationContextHint(
+                            lastActionType = plan.proposals.first().toolName,
+                            lastEntityId = plan.proposals.first().targetExistingId,
+                            lastSummary = cleanTranscript,
+                            pendingProposalsSummary = plan.proposals.joinToString("; ") { "${it.toolName}:${it.title}" }
+                        )
+                        _commandStage.value = CommandStage.Preview(
+                            batchId = plan.batchId,
+                            utterance = cleanTranscript,
+                            assistantReply = plan.assistantReply,
+                            proposals = plan.proposals,
+                            rejectedToolNames = plan.rejectedToolNames
+                        )
+                        val autoExecuteDirectTools = plan.proposals.all { prop ->
+                            prop.validationError == null &&
+                                ToolRegistry.specs[prop.toolName]?.requiresConfirmation == false
+                        }
+                        if (autoExecuteDirectTools) {
+                            confirmPreviewBatch()
+                        } else {
+                            speakIfAllowed(plan.assistantReply)
+                        }
+                    } else {
+                        _commandStage.value = CommandStage.Preview(
+                            batchId = plan.batchId,
+                            utterance = cleanTranscript,
+                            assistantReply = plan.assistantReply,
+                            proposals = emptyList(),
+                            rejectedToolNames = plan.rejectedToolNames
+                        )
+                        speakIfAllowed(plan.assistantReply)
+                    }
+                }
+            }
+        }
+    }
+
     fun stopEverything() {
         liveController.stopLiveSession()
         speechController.stopListening()
         speechController.stopSpeaking()
+        if (VoiceNoteRecorderEngine.state.value.isRecording) {
+            VoiceNoteRecorderEngine.cancelRecording(getApplication())
+        }
         governor.interruptCurrent(InterruptReason.USER_STOP)
         if (_commandStage.value is CommandStage.Listening ||
             _commandStage.value is CommandStage.Processing ||
@@ -3166,7 +3373,7 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
                 kind = MonitoredActivityKind.FOCUS,
                 title = focus.label,
                 subtitle = "Focus Session • ${focus.plannedMinutes}m",
-                targetAtUtc = now + focus.remainingSeconds * 1000L,
+                targetAtUtc = focus.endAtUtc.takeIf { it > 0L } ?: (focus.startedAtUtc + focus.plannedMinutes * 60_000L),
                 countdownLabel = label,
                 isUrgent = isUrgent
             )
@@ -3416,6 +3623,9 @@ class MaxViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         focusTickerJob?.cancel()
         activityMonitorJob?.cancel()
+        if (VoiceNoteRecorderEngine.state.value.isRecording) {
+            VoiceNoteRecorderEngine.cancelRecordingInternal()
+        }
         liveController.stopLiveSession()
         speechController.release()
     }
